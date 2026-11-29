@@ -1245,3 +1245,44 @@ def test_discover_ok(
     PythonInfo.clear_cache(session_cache)
     with pytest.raises(RuntimeError):
         _DISCOVERY_CURRENT.discover_exe(session_cache, inside_folder)
+
+
+@pytest.mark.skipif(not _fs_supports_symlink(), reason="symlink is not supported")
+@pytest.mark.parametrize(
+    ("prefix_end", "decoy"),
+    [
+        pytest.param("", "base-3.11/bin", id="sibling"),
+        pytest.param(os.sep, "basebin", id="separator-suffix"),
+    ],
+)
+def test_discover_exe_skips_sibling_of_prefix(
+    tmp_path: Path, prefix_end: str, decoy: str, session_cache: DiskCache
+) -> None:
+    base = _link_python(tmp_path / "base" / "bin")
+    _link_python(tmp_path / decoy)
+    (tmp_path / "venv-3.11" / "bin").mkdir(parents=True)
+    (tmp_path / "venv").symlink_to(tmp_path / "venv-3.11")
+    info = _env_info(f"{tmp_path / 'venv'}{prefix_end}", str(tmp_path / "venv" / "bin" / "python"))
+    assert info.discover_exe(session_cache, prefix=str(tmp_path / "base")).executable == str(base)
+
+
+def _link_python(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    python = folder / "python"
+    python.symlink_to(_DISCOVERY_CURRENT.executable)
+    return python
+
+
+def _env_info(prefix: str, executable: str) -> PythonInfo:
+    info = copy.deepcopy(_DISCOVERY_CURRENT)
+    info.prefix = prefix
+    info.executable = info.original_executable = executable
+    return info
+
+
+@pytest.mark.skipif(not _fs_supports_symlink(), reason="symlink is not supported")
+def test_discover_exe_maps_root_prefix(tmp_path: Path, session_cache: DiskCache) -> None:
+    exe = tmp_path / "env" / "bin" / "python"
+    base = _link_python(tmp_path / "base" / exe.parent.relative_to(exe.anchor))
+    info = _env_info(exe.anchor, str(exe))
+    assert info.discover_exe(session_cache, prefix=str(tmp_path / "base")).executable == str(base)

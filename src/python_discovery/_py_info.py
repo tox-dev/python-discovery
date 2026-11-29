@@ -650,8 +650,13 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         executables[self.original_executable] = None
         for exe in executables:
             base = os.path.dirname(exe)
-            if base.startswith(self.prefix):
-                candidate_folder[f"{inside_folder}{base[len(self.prefix) :]}"] = None
+            try:
+                inside = os.path.commonpath([base, self.prefix]) == os.path.normpath(self.prefix)
+            except ValueError:  # pragma: no cover # Windows only, paths on different drives
+                inside = False
+            if inside:
+                rel = os.path.relpath(base, self.prefix)
+                candidate_folder[inside_folder if rel == os.curdir else os.path.join(inside_folder, rel)] = None
 
         # or at root level
         candidate_folder[inside_folder] = None
