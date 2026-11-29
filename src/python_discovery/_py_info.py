@@ -652,7 +652,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
             base = os.path.dirname(exe)
             try:
                 inside = os.path.commonpath([base, self.prefix]) == os.path.normpath(self.prefix)
-            except ValueError:  # pragma: no cover # Windows only, paths on different drives
+            except ValueError:  # pragma: no cover # paths on different drives, or a relative executable
                 inside = False
             if inside:
                 rel = os.path.relpath(base, self.prefix)
