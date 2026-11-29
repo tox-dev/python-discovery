@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import tempfile
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,6 +9,7 @@ from python_discovery._compat import fs_is_case_sensitive
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from pathlib import Path
 
     from pytest_mock import MockerFixture
 
@@ -22,17 +22,15 @@ def _fresh_case_sensitivity_probe() -> Generator[None]:
 
 
 @pytest.mark.usefixtures("_fresh_case_sensitivity_probe")
-def test_fs_is_case_sensitive_probes_only_inside_private_directory(
+def test_fs_is_case_sensitive_ignores_lower_cased_twin_in_shared_temp_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
-    shared = tmp_path / "ShaRed"
+    (case_probe := tmp_path / "CaSe").touch()
+    expected = not case_probe.with_name("case").exists()
+    shared = tmp_path / "shared"
     shared.mkdir()
+    (shared / "tmpabcdef").touch()
     monkeypatch.setattr(tempfile, "tempdir", str(shared))
-    exists = mocker.spy(Path, "exists")
+    mocker.patch("tempfile._get_candidate_names", autospec=True, return_value=iter(["AbCdEf", "GhIjKl"]))
 
-    fs_is_case_sensitive()
-
-    exists.assert_called_once()
-    probed = exists.call_args.args[0]
-    assert probed.name == "tmp"
-    assert probed.parent.parent == shared
+    assert fs_is_case_sensitive() is expected
