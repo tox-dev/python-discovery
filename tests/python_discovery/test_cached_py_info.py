@@ -172,6 +172,26 @@ def test_run_subprocess_with_cookies(mocker: MockerFixture) -> None:
     assert mock_stdout.write.call_count == 2
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell launcher, and Windows file names are not bytes")
+def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:
+    directory = tmp_path / os.fsdecode(b"p\xc3\xa8re")
+    directory.mkdir()
+    python = directory / "python3"
+    python.symlink_to(sys.executable)
+    # Stands in for Python 3.6, which ignores PYTHONUTF8 and decodes file names as its locale says, here as ASCII.
+    launcher = directory / "python"
+    launcher.write_text(
+        '#!/bin/sh\nPYTHONUTF8=0 PYTHONCOERCECLOCALE=0 LC_ALL=C exec "$(dirname "$0")/python3" "$@"\n', encoding="utf-8"
+    )
+    launcher.chmod(0o755)
+
+    failure, result = _run_subprocess(PythonInfo, str(launcher), dict(os.environ))
+
+    assert failure is None
+    assert result is not None
+    assert result.original_executable == str(python)
+
+
 def test_run_subprocess_timeout(mocker: MockerFixture) -> None:
     mocker.patch(
         "python_discovery._cached_py_info._collect_query_output", return_value=("", "timed out", -1), autospec=True
@@ -349,6 +369,25 @@ def test_get_via_file_cache_stale_hash(tmp_path: Path) -> None:
 
     result2 = _get_via_file_cache(PythonInfo, cache, path, sys.executable, env)
     assert isinstance(result2, PythonInfo)
+
+
+def test_get_via_file_cache_other_file_system_encoding(tmp_path: Path, mocker: MockerFixture) -> None:
+    cache = DiskCache(tmp_path)
+    path = Path(sys.executable)
+    env = dict(os.environ)
+    assert isinstance(_get_via_file_cache(PythonInfo, cache, path, sys.executable, env), PythonInfo)
+    store = cache.py_info(path)
+    data = store.read()
+    assert data is not None
+    store.write({**data, "file_system_encoding": "another-encoding"})
+    query = mocker.patch(
+        "python_discovery._cached_py_info._run_subprocess", return_value=(None, PythonInfo()), autospec=True
+    )
+
+    assert isinstance(_get_via_file_cache(PythonInfo, cache, path, sys.executable, env), PythonInfo)
+
+    query.assert_called_once()
+    assert (store.read() or {}).get("file_system_encoding") == sys.getfilesystemencoding()
 
 
 def test_get_via_file_cache_nonexistent_path(tmp_path: Path) -> None:
@@ -571,7 +610,7 @@ def test_executable_args_precede_query_script(popen: MockType) -> None:
 
     cmd = popen.call_args.args[0]
     assert cmd.startswith(f"{list2cmdline([_LAUNCHER])} {_ARGS} ")
-    assert cmd.endswith(f" {'a' * 32} {'b' * 32}")
+    assert cmd.endswith(f" {'a' * 32} {'b' * 32} {sys.getfilesystemencoding()}")
 
 
 @pytest.mark.usefixtures("popen")

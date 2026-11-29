@@ -16,6 +16,7 @@ import vermin
 
 import python_discovery
 from python_discovery import PythonInfo
+from python_discovery._py_info_collect import _decoded_as
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -97,6 +98,35 @@ def test_script_payload_loads_as_python_info() -> None:
     info = PythonInfo.from_json(_run_script())
     assert tuple(info.version_info[:3]) == tuple(sys.version_info[:3])
     assert info.executable == sys.executable
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows file names are not bytes")
+def test_script_names_files_as_host_does(tmp_path: Path) -> None:
+    python = tmp_path / os.fsdecode(b"p\xc3\xa8re") / "python3"
+    python.parent.mkdir()
+    python.symlink_to(sys.executable)
+    env = {**os.environ, "PYTHONUTF8": "1"}
+
+    out = run([str(python), str(_SCRIPT), "", "", "iso8859-1"], capture_output=True, text=True, check=True, env=env)
+
+    assert json.loads(out.stdout)["executable"] == os.fsencode(python).decode("iso8859-1")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows file names are not bytes")
+def test_decoded_as_other_file_system_encoding() -> None:
+    name, lone_surrogate = os.fsdecode(b"/opt/p\xc3\xa8re"), "\ud800"
+    data = {"prefix": name, "path": [name, lone_surrogate], "sysconfig_vars": {"LIBDIR": name, "Py_DEBUG": 0}}
+    host_name = b"/opt/p\xc3\xa8re".decode("iso8859-1")
+    assert _decoded_as("iso8859-1", data) == {
+        "prefix": host_name,
+        "path": [host_name, lone_surrogate],
+        "sysconfig_vars": {"LIBDIR": host_name, "Py_DEBUG": 0},
+    }
+
+
+def test_decoded_as_own_file_system_encoding() -> None:
+    data = {"prefix": "/opt/python"}
+    assert _decoded_as(sys.getfilesystemencoding(), data) is data
 
 
 @pytest.fixture
