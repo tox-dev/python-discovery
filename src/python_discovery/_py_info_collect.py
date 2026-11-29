@@ -175,9 +175,19 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
     @staticmethod
     def _stdlib_landmark_exists(dir_path):
         lib_name = os.path.basename(os.path.dirname(os.__file__))
-        return any(
-            os.path.exists(os.path.join(dir_path, os.pardir, lib, lib_name, "os.py")) for lib in ("lib", "lib64")
-        )
+        stdlibs = [os.path.join(dir_path, os.pardir, lib, lib_name) for lib in ("lib", "lib64")]
+        if not hasattr(os, "geteuid"):  # pragma: win32 cover
+            return any(os.path.exists(os.path.join(stdlib, "os.py")) for stdlib in stdlibs)
+        # CPython loads the stdlib from a home recorded as dir_path, so a landmark another user planted in a shared
+        # parent must not count; lstat, as a symlink owned by another user can be repointed later.
+        trusted = {0, os.geteuid(), os.stat(dir_path).st_uid}
+        for stdlib in stdlibs:
+            landmark = os.path.join(stdlib, "os.py")
+            if not os.path.exists(landmark):
+                continue
+            if {os.lstat(part).st_uid for part in (os.path.dirname(stdlib), stdlib, landmark)} <= trusted:
+                return True
+        return False
 
     def _try_posix_versioned_executable(self, base_executable):
         major, minor = self.version_info.major, self.version_info.minor

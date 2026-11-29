@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import stat
 import sys
 import sysconfig
 from itertools import takewhile
@@ -205,6 +206,32 @@ def test_system_executable_resolves_executable_symlink_only(
     path, expected = layout(tmp_path)
     mocker.patch.object(sys, "executable", str(path))
     assert PythonInfo().system_executable == str(expected)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
+@pytest.mark.usefixtures("no_framework", "not_a_venv")
+@pytest.mark.parametrize(
+    "foreign",
+    [
+        pytest.param("lib", id="lib"),
+        pytest.param("lib/{stdlib}", id="stdlib"),
+        pytest.param("lib/{stdlib}/os.py", id="landmark"),
+    ],
+)
+def test_system_executable_ignores_foreign_stdlib_landmark(tmp_path: Path, mocker: MockerFixture, foreign: str) -> None:
+    link, _ = _layout_stdlib_landmark(tmp_path)
+    foreign_path = str(tmp_path / "alias" / foreign.format(stdlib=Path(os.__file__).parent.name))
+    real_lstat = os.lstat
+
+    def lstat_with_foreign_owner(path: str) -> os.stat_result:
+        status = list(real_lstat(path))
+        if os.path.normpath(path) == foreign_path:
+            status[stat.ST_UID] = os.geteuid() + 1
+        return os.stat_result(status)
+
+    mocker.patch.object(os, "lstat", side_effect=lstat_with_foreign_owner, autospec=True)
+    mocker.patch.object(sys, "executable", str(link))
+    assert PythonInfo().system_executable == str(tmp_path / "install" / "bin" / "python3.12")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
