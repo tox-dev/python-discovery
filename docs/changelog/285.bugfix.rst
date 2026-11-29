@@ -1,0 +1,3 @@
+``DiskCache`` no longer takes its locks in a ``locks-v2`` directory that is a symbolic link, belongs to another user, or
+is writable by others. Discovery logs a warning and queries the interpreter without the cache instead, so a lock
+directory left behind by another user can no longer block discovery or create lock files outside the cache.

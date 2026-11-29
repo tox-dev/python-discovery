@@ -110,7 +110,6 @@ class DiskCache:
     def _trusted_folder(self) -> bool:
         if not hasattr(os, "geteuid"):
             return True
-        user_id = os.geteuid()
         folder = self._py_info_dir
         private = {self._root, folder.parent, folder}
         for candidate in (*reversed(folder.parents), folder):
@@ -123,11 +122,8 @@ class DiskCache:
             except OSError:
                 _LOGGER.warning("not caching in %s", candidate, exc_info=True)
                 return False
-            if (
-                not stat.S_ISDIR(status.st_mode)
-                or status.st_uid not in {user_id, 0}
-                or (status.st_mode & 0o022 and (candidate in private or not status.st_mode & stat.S_ISVTX))
-            ):
+            writable_ok = candidate not in private and bool(status.st_mode & stat.S_ISVTX)
+            if not _trusted_directory(status, writable_ok=writable_ok):
                 _LOGGER.warning("not caching in untrusted directory %s", candidate)
                 return False
         return True
@@ -248,11 +244,25 @@ class DiskContentStore:
             group_shared = bool(self._folder.stat().st_mode & stat.S_IWGRP)
             lock_folder = self._folder / "locks-v2"
             lock_folder.mkdir(mode=0o770 if group_shared else 0o700, exist_ok=True)
+            # a group-shared cache is written by its members, so the lock folder may belong to another of them
+            status = lock_folder.lstat()
+            if not (stat.S_ISDIR(status.st_mode) if group_shared else _trusted_directory(status, writable_ok=False)):
+                _LOGGER.warning("not locking in untrusted directory %s", lock_folder)
+                msg = f"untrusted lock directory {lock_folder}"
+                raise PermissionError(msg)
             lock = FileLock(str(lock_folder / f"{self._key}.lock"), mode=0o660 if group_shared else 0o600)
         else:
             lock = FileLock(str(self._folder / f"{self._key}.lock"))
         with lock:
             yield
+
+
+def _trusted_directory(status: os.stat_result, *, writable_ok: bool) -> bool:
+    return (
+        stat.S_ISDIR(status.st_mode)
+        and status.st_uid in {os.geteuid(), 0}
+        and (writable_ok or not status.st_mode & 0o022)
+    )
 
 
 class NoOpCache(PyInfoCache):
