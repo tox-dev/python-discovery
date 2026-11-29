@@ -947,6 +947,33 @@ def test_discovery_uv_store_install_dir_overrides_the_platform_default(
     assert uv_probed() == [executable]
 
 
+def test_discovery_uv_store_relative_install_dir_returns_absolute_path(
+    uv_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    session_cache: DiskCache,
+    uv_plant: Callable[[Path], str],
+) -> None:
+    monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", "store")
+    monkeypatch.chdir(uv_home)
+    executable = uv_plant(uv_home / "store")
+
+    def _from_exe(path: str, *_args: object, **_kwargs: object) -> PythonInfo:
+        info = deepcopy(PythonInfo.current_system(session_cache))
+        info.executable = info.system_executable = path
+        return info
+
+    mocker.patch("python_discovery._discovery.PathPythonInfo.from_exe", autospec=True, side_effect=_from_exe)
+    result = get_interpreter(
+        f"{sys.version_info.major}.{sys.version_info.minor}",
+        cache=session_cache,
+        predicate=lambda info: info.executable != sys.executable,
+    )
+
+    assert result is not None
+    assert result.executable == executable
+
+
 @pytest.mark.parametrize(
     ("platform", "extra_env", "expected"),
     [
