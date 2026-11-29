@@ -109,7 +109,7 @@ def propose_interpreters(
         return
 
     yield from _propose_explicit(spec, try_first_with, cache, env, tested_exes)
-    if spec.path is not None and spec.is_abs:  # pragma: no cover # relative spec.path is never abs
+    if spec.path is not None and os.path.dirname(spec.path):  # a ".." joined to a PATH entry escapes it
         return
     yield from _propose_from_path(spec, cache, env, tested_exes, all_implementations=all_implementations)
     yield from _propose_from_uv(spec, cache, env, all_implementations=all_implementations)
