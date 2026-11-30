@@ -23,8 +23,11 @@ def fs_path_id(path: str) -> str:
 
 @functools.lru_cache(maxsize=1)
 def fs_is_case_sensitive() -> bool:
-    with tempfile.NamedTemporaryFile(prefix="TmP") as tmp_file:
-        result = not pathlib.Path(tmp_file.name.lower()).exists()
+    # Probe in a private directory: the shared temp dir may hold another user's lower-cased twin of the name.
+    with tempfile.TemporaryDirectory() as folder:
+        probe = pathlib.Path(folder, "TmP")
+        probe.touch()
+        result = not probe.with_name(probe.name.lower()).exists()
     _LOGGER.debug("filesystem is %scase-sensitive", "" if result else "not ")
     return result
 
