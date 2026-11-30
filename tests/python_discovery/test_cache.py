@@ -120,6 +120,36 @@ def test_disk_content_store_lock_permissions(
     ) == (lock_folder_mode, lock_mode)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX ownership and modes")
+@pytest.mark.parametrize(
+    ("owner_offset", "mode"),
+    [pytest.param(1, 0o700, id="foreign-owner"), pytest.param(0, 0o770, id="group-writable")],
+)
+def test_disk_content_store_rejects_untrusted_lock_folder(
+    tmp_path: Path, mocker: MockerFixture, owner_offset: int, mode: int
+) -> None:
+    (lock_folder := tmp_path / "locks-v2").mkdir()
+    lock_folder.chmod(mode)
+    status = list(lock_folder.stat())
+    status[4] = os.geteuid() + owner_offset
+    mocker.patch.object(Path, "lstat", return_value=os.stat_result(status), autospec=True)
+    with pytest.raises(PermissionError, match="untrusted lock directory"), DiskContentStore(tmp_path, "test").locked():
+        pass  # pragma: no cover, the lock folder is rejected first
+    assert not list(lock_folder.iterdir())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX symbolic links")
+@pytest.mark.parametrize("folder_mode", [pytest.param(0o755, id="private"), pytest.param(0o770, id="group-shared")])
+def test_disk_content_store_does_not_follow_lock_folder_link(tmp_path: Path, folder_mode: int) -> None:
+    (folder := tmp_path / "cache").mkdir()
+    folder.chmod(folder_mode)
+    (target := tmp_path / "target").mkdir()
+    (folder / "locks-v2").symlink_to(target, target_is_directory=True)
+    with pytest.raises(PermissionError, match="untrusted lock directory"), DiskContentStore(folder, "test").locked():
+        pass  # pragma: no cover, the lock folder is rejected first
+    assert not list(target.iterdir())
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX lock migration")
 def test_disk_content_store_ignores_legacy_lock(tmp_path: Path) -> None:
     entered = Event()

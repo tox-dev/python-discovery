@@ -551,6 +551,20 @@ def test_from_exe_recovers_unusable_cache_path(tmp_path: Path, folder: str, suff
     assert result.version_info == expected.version_info
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX symbolic links")
+def test_from_exe_does_not_lock_through_linked_folder(tmp_path: Path) -> None:
+    (target := tmp_path / "target").mkdir()
+    (folder := tmp_path / "cache" / "py_info" / "4").mkdir(parents=True)
+    (folder / "locks-v2").symlink_to(target, target_is_directory=True)
+
+    result = PythonInfo.from_exe(
+        sys.executable, DiskCache(tmp_path / "cache"), ignore_cache=True, resolve_to_host=False
+    )
+
+    assert result is not None
+    assert not list(target.iterdir())
+
+
 _LAUNCHER: Final[str] = r"C:\Program Files\Python Launcher\py.exe"
 _ARGS: Final[str] = '-3.11 --config "settings folder\\python.json"'
 _SELECTED: Final[str] = r"C:\Python311\python.exe"
