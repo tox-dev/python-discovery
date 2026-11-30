@@ -949,6 +949,16 @@ def test_discovery_uv_store_install_dir_overrides_the_platform_default(
     assert uv_probed() == [executable]
 
 
+def test_discovery_uv_store_relative_install_dir_returns_absolute_path(
+    uv_home: Path, monkeypatch: pytest.MonkeyPatch, uv_plant: Callable[[Path], str], uv_probed: UvProbe
+) -> None:
+    monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", "store")
+    monkeypatch.chdir(uv_home)
+    executable = uv_plant(uv_home / "store")
+
+    assert uv_probed() == [executable]
+
+
 @pytest.mark.parametrize(
     ("platform", "extra_env", "expected"),
     [

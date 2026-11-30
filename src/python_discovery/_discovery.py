@@ -377,7 +377,8 @@ def _propose_from_uv(
 def _uv_python_roots(env: Mapping[str, str]) -> Generator[Path, None, None]:
     # Yield uv's store roots, legacy first; searching both keeps a stale legacy directory from hiding the live one.
     if install_dir := env.get("UV_PYTHON_INSTALL_DIR"):
-        yield Path(install_dir).expanduser()
+        # uv anchors a relative store at the working directory; absolute here so the returned path survives a chdir
+        yield Path(install_dir).expanduser().absolute()
         return
     for state_dir in _uv_state_dirs(env):
         if state_dir.is_absolute():  # a relative profile path would search the caller's working directory
