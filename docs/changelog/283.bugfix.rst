@@ -1,2 +1,0 @@
-An interpreter symlink is now resolved to the real interpreter when the standard library beside it is owned by another
-user. Environments built from ``system_executable`` no longer load a standard library that another local user controls.
