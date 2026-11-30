@@ -384,11 +384,42 @@ def _main():  # pragma: no cover # exercised via subprocess runs
     else:
         end_cookie = ""
 
+    if len(argv) >= 1:
+        file_system_encoding = argv[0]
+        argv = argv[1:]
+    else:
+        file_system_encoding = sys.getfilesystemencoding()
+
     sys.argv = sys.argv[:1] + argv
 
-    result = json.dumps(PythonInfoCollector().to_dict(), indent=2)
+    # converted here so the host never looks up a codec the candidate names
+    result = json.dumps(_decoded_as(file_system_encoding, PythonInfoCollector().to_dict()), indent=2)
     sys.stdout.write("".join((start_cookie[::-1], result, end_cookie[::-1])))
     sys.stdout.flush()
+
+
+def _decoded_as(encoding, data):
+    own_encoding = sys.getfilesystemencoding()
+    if os.name == "nt" or encoding == own_encoding:  # Windows file names are not bytes
+        return data
+
+    def convert(value):
+        if not isinstance(value, str):
+            return value
+        try:
+            return value.encode(own_encoding, "surrogateescape").decode(encoding, "surrogateescape")
+        except UnicodeEncodeError:  # not a file name, so there are no bytes to re-encode
+            return value
+
+    result = {}
+    for key, value in data.items():
+        if isinstance(value, list):
+            result[key] = [convert(item) for item in value]
+        elif isinstance(value, dict):
+            result[key] = {name: convert(item) for name, item in value.items()}
+        else:
+            result[key] = convert(value)
+    return result
 
 
 __all__ = [

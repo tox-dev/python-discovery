@@ -54,11 +54,11 @@ if TYPE_CHECKING:
     from ._cache import ContentStore, PyInfoCache
 
     class CacheEntryMeta(TypedDict):
-        # Identity of a cached interrogation result: the queried binary, its arguments and the script.
         st_mtime: float
         path: str
         hash: str | None
         arguments: str | None
+        file_system_encoding: str
 
 
 _CACHE: Final[OrderedDict[tuple[Path, str | None], PythonInfo | Exception]] = OrderedDict()
@@ -144,6 +144,7 @@ def _get_via_file_cache(  # ruff:ignore[too-many-arguments] each argument is a s
         "path": path_text,
         "hash": py_info_hash,
         "arguments": executable_args,
+        "file_system_encoding": sys.getfilesystemencoding(),
     }
     with py_info_store.locked():
         if (cached := _read_cache_entry(cls, py_info_store, entry_meta)) is not None:
@@ -213,7 +214,8 @@ def _run_subprocess(
     end_cookie = gen_cookie()
     timeout = _query_timeout(env.get("PY_DISCOVERY_TIMEOUT"))
     with _resolve_py_info_script() as py_info_script:
-        cmd: list[str] | str = [exe, str(py_info_script), start_cookie, end_cookie]
+        # candidates run in UTF-8 mode, so they must be told how this process decodes file names
+        cmd: list[str] | str = [exe, str(py_info_script), start_cookie, end_cookie, sys.getfilesystemencoding()]
         if executable_args is not None:
             # PEP 514 ExecutableArguments is raw command line text, placed before the script per the PEP
             cmd = f"{list2cmdline(cmd[:1])} {executable_args} {list2cmdline(cmd[1:])}"
