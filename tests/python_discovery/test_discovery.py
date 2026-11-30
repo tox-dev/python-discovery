@@ -241,6 +241,38 @@ def test_relative_path_with_parent_reference(
     assert Path(result.executable).samefile(sys_executable)
 
 
+@pytest.mark.parametrize(
+    ("planted", "expected"),
+    [
+        pytest.param([], set(), id="missing"),
+        pytest.param([Path("repo", "venv", _VENV_PYTHON)], {Path("repo", "venv", _VENV_PYTHON)}, id="present"),
+    ],
+)
+def test_relative_path_searches_only_working_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    planted: list[Path],
+    expected: set[Path],
+) -> None:
+    for relative in (
+        *planted,
+        Path("tools", "venv", _VENV_PYTHON),
+        Path("tools", _SCRIPTS_DIR, _PYTHON_NAME),
+        Path("uv", "some-py-impl", _SCRIPTS_DIR, _PYTHON_NAME),
+    ):
+        (exe := tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        exe.touch(mode=0o755)
+    (tmp_path / "repo" / "package").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "repo" / "package")
+    from_exe = mocker.patch("python_discovery._discovery.PythonInfo.from_exe", return_value=None, autospec=True)
+    env = {"PATH": str(tmp_path / "tools" / _SCRIPTS_DIR), "UV_PYTHON_INSTALL_DIR": str(tmp_path / "uv")}
+    spec = str(Path(os.pardir, "venv", _VENV_PYTHON))
+
+    assert (get_interpreter(spec, [], env=env), list(iter_interpreters(spec, [], env=env))) == (None, [])
+    assert {Path(call.args[0]).relative_to(tmp_path) for call in from_exe.call_args_list} == expected
+
+
 def test_discovery_fallback_fail(session_cache: DiskCache, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     result = get_interpreter(["magic-one", "magic-two"], cache=session_cache)
