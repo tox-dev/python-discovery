@@ -10,6 +10,7 @@ __lazy_modules__ = [
 
 import logging
 import os
+import stat
 import sys
 from contextlib import suppress
 from dataclasses import dataclass
@@ -326,18 +327,29 @@ def _read_python_version_file(start: str | Path, *, search_parents: bool = True)
 
 def _versions_in_file(path: str | Path) -> list[str]:
     try:
-        # pyenv reads raw bytes, so a byte that is not UTF-8 (a Latin-1 comment, say) must not hide the versions
-        with Path(path).open(encoding="utf-8", errors="replace") as fh:
-            # Version files can sit in shared parent directories; bound the in-process read.
-            max_chars = 4096
-            content = fh.read(max_chars + 1)
-            if len(content) > max_chars:
-                _LOGGER.debug("ignored oversized version file %s", path)
-                return []
-            return [v for line in content.split("\n") if (v := line.strip()) and not v.startswith("#")]
+        content = _read_version_file(path)
     except OSError:  # skip a file we cannot read, the same as one that names no version
         _LOGGER.debug("failed to read %s", path, exc_info=True)
         return []
+    if content is None:
+        return []
+    return [v for line in content.split("\n") if (v := line.strip()) and not v.startswith("#")]
+
+
+def _read_version_file(path: str | Path) -> str | None:
+    # the path can be swapped for a FIFO after the isfile() check, and open() would then wait for a writer forever
+    # pyenv reads raw bytes, so a byte that is not UTF-8 (a Latin-1 comment, say) must not hide the versions
+    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), encoding="utf-8", errors="replace") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            _LOGGER.debug("ignored special version file %s", path)
+            return None
+        # Version files can sit in shared parent directories; bound the in-process read.
+        max_chars = 4096
+        content = fh.read(max_chars + 1)
+        if len(content) > max_chars:
+            _LOGGER.debug("ignored oversized version file %s", path)
+            return None
+        return content
 
 
 class PathPythonInfo(PythonInfo): ...

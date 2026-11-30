@@ -72,8 +72,8 @@ detects these shims and resolves them to the actual binary.
 
 `mise <https://mise.jdx.dev/>`_ and `asdf <https://asdf-vm.com/>`_ work similarly, using the
 ``MISE_DATA_DIR`` and ``ASDF_DATA_DIR`` environment variables to locate their installations.
-python-discovery skips version files over 4096 characters. It checks parent directories and, for pyenv, the global
-version when needed.
+python-discovery skips version files over 4096 characters and paths that are not regular files, such as a FIFO. It
+checks parent directories and, for pyenv, the global version when needed.
 
 Version-file search starts in the current directory. If the process can no longer name that directory,
 python-discovery starts from ``PWD`` in the supplied environment. If that is unavailable, it checks the global version.
