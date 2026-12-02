@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 __lazy_modules__ = [
+    "copy",
     "hashlib",
     "io",
     "pkgutil",
@@ -17,6 +18,7 @@ __lazy_modules__ = [
     f"{__spec__.parent}._windows",  # ty: ignore[unresolved-attribute]  # imported modules have a spec
 ]
 
+import copy
 import hashlib
 import logging
 import os
@@ -62,7 +64,7 @@ if TYPE_CHECKING:
 
 
 _CACHE: Final[OrderedDict[tuple[Path, str | None], PythonInfo | Exception]] = OrderedDict()
-_CACHE[Path(sys.executable), None] = PythonInfo()
+_CACHE[Path(os.path.abspath(sys.executable)), None] = PythonInfo()  # ruff:ignore[os-path-abspath]  # keep symlink path
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 _PY_INFO_SCRIPT: Final[Path] = Path(__file__).resolve().parent / "_py_info_collect.py"
 _MAX_QUERY_OUTPUT: Final[int] = 1 << 20
@@ -104,17 +106,19 @@ def _get_from_cache(  # ruff:ignore[too-many-arguments] each argument is a separ
     ignore_cache: bool,
     executable_args: str | None,
 ) -> PythonInfo | Exception:
-    key = Path(exe), executable_args
+    path = Path(os.path.abspath(exe))  # ruff:ignore[os-path-abspath]  # resolve() follows symlinks
+    key = path, executable_args
     if not ignore_cache and key in _CACHE:
         result = _CACHE[key]
     else:
-        result = _get_via_file_cache(cls, cache, key[0], exe, env, executable_args=executable_args)
-        if _cacheable_result(key[0], result):
+        result = _get_via_file_cache(cls, cache, path, exe, env, executable_args=executable_args)
+        if _cacheable_result(path, result):
             _CACHE[key] = result
         else:
             _CACHE.pop(key, None)
     # with launcher arguments the queried binary is not the interpreter, so keep the one the query reported
-    if isinstance(result, PythonInfo) and executable_args is None:
+    if isinstance(result, PythonInfo) and executable_args is None and result.executable != exe:
+        result = copy.copy(result)
         result.executable = exe
     return result
 

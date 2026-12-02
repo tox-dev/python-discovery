@@ -8,7 +8,7 @@ import tempfile
 from io import StringIO
 from os import read
 from pathlib import Path
-from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired, list2cmdline
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired, check_call, list2cmdline
 from threading import enumerate as active_threads
 from time import monotonic
 from typing import TYPE_CHECKING, Final
@@ -773,3 +773,44 @@ def test_from_exe_timeout_with_inherited_pipes(tmp_path: Path) -> None:
 
     assert result is None
     assert monotonic() - started < 2.5
+
+
+@pytest.mark.parametrize("ignore_cache", [pytest.param(False, id="memory"), pytest.param(True, id="disk")])
+def test_from_exe_relative_path_follows_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ignore_cache: bool
+) -> None:
+    rel_exe = Path("venv/Scripts/python.exe" if sys.platform == "win32" else "venv/bin/python")
+    first, second = tmp_path / "first", tmp_path / "second"
+    for root in (first, second):
+        check_call([sys.executable, "-m", "venv", "--without-pip", str(root / "venv")])
+    if sys.platform == "win32":  # pragma: win32 cover
+        mtime = (first / rel_exe).stat().st_mtime
+        os.utime(second / rel_exe, (mtime, mtime))
+    cache = DiskCache(tmp_path / "cache")
+
+    monkeypatch.chdir(first)
+    earlier = PythonInfo.from_exe(str(rel_exe), cache, ignore_cache=ignore_cache, resolve_to_host=False)
+    monkeypatch.chdir(second)
+    later = PythonInfo.from_exe(str(rel_exe), cache, ignore_cache=ignore_cache, resolve_to_host=False)
+
+    assert earlier is not None
+    assert later is not None
+    assert (earlier.prefix, later.prefix) == (str(first / "venv"), str(second / "venv"))
+    assert (earlier.executable, later.executable) == (str(rel_exe), str(rel_exe))
+
+
+def test_from_exe_leaves_cached_executable_untouched(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> None:
+    monkeypatch.setattr(PythonInfo, "_current", None)
+    current = PythonInfo.current()
+    exe_path = Path(sys.executable)
+    dotted = f"{exe_path.parent}{os.sep}.{os.sep}{exe_path.name}"
+    query = mocker.patch("python_discovery._cached_py_info._get_via_file_cache", autospec=True)
+
+    via_dot = PythonInfo.from_exe(dotted, resolve_to_host=False)
+    monkeypatch.chdir(exe_path.parent)
+    via_rel = PythonInfo.from_exe(exe_path.name, resolve_to_host=False)
+
+    assert via_dot is not None
+    assert via_rel is not None
+    query.assert_not_called()
+    assert (current.executable, via_dot.executable, via_rel.executable) == (sys.executable, dotted, exe_path.name)
