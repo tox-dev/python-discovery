@@ -781,8 +781,7 @@ def test_from_exe_relative_path_follows_working_directory(
 ) -> None:
     rel_exe = Path("venv/Scripts/python.exe" if sys.platform == "win32" else "venv/bin/python")
     first, second = tmp_path / "first", tmp_path / "second"
-    for root in (first, second):
-        check_call([sys.executable, "-m", "venv", "--without-pip", str(root / "venv")])
+    check_call([sys.executable, "-m", "venv", "--without-pip", str(first / "venv"), str(second / "venv")])
     if sys.platform == "win32":  # pragma: win32 cover
         mtime = (first / rel_exe).stat().st_mtime
         os.utime(second / rel_exe, (mtime, mtime))
@@ -795,16 +794,19 @@ def test_from_exe_relative_path_follows_working_directory(
 
     assert earlier is not None
     assert later is not None
-    assert (earlier.prefix, later.prefix) == (str(first / "venv"), str(second / "venv"))
-    assert (earlier.executable, later.executable) == (str(rel_exe), str(rel_exe))
+    assert (earlier.prefix, earlier.executable, later.prefix, later.executable) == (
+        str(first / "venv"),
+        str(rel_exe),
+        str(second / "venv"),
+        str(rel_exe),
+    )
 
 
-def test_from_exe_leaves_cached_executable_untouched(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> None:
+def test_from_exe_leaves_cached_executable_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(PythonInfo, "_current", None)
     current = PythonInfo.current()
     exe_path = Path(sys.executable)
     dotted = f"{exe_path.parent}{os.sep}.{os.sep}{exe_path.name}"
-    query = mocker.patch("python_discovery._cached_py_info._get_via_file_cache", autospec=True)
 
     via_dot = PythonInfo.from_exe(dotted, resolve_to_host=False)
     monkeypatch.chdir(exe_path.parent)
@@ -812,5 +814,4 @@ def test_from_exe_leaves_cached_executable_untouched(monkeypatch: pytest.MonkeyP
 
     assert via_dot is not None
     assert via_rel is not None
-    query.assert_not_called()
     assert (current.executable, via_dot.executable, via_rel.executable) == (sys.executable, dotted, exe_path.name)

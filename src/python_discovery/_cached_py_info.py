@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
 
 _CACHE: Final[OrderedDict[tuple[Path, str | None], PythonInfo | Exception]] = OrderedDict()
-_CACHE[Path(os.path.abspath(sys.executable)), None] = PythonInfo()  # ruff:ignore[os-path-abspath]  # keep symlink path
+_CACHE[Path(sys.executable).absolute(), None] = PythonInfo()
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 _PY_INFO_SCRIPT: Final[Path] = Path(__file__).resolve().parent / "_py_info_collect.py"
 _MAX_QUERY_OUTPUT: Final[int] = 1 << 20
@@ -106,7 +106,7 @@ def _get_from_cache(  # ruff:ignore[too-many-arguments] each argument is a separ
     ignore_cache: bool,
     executable_args: str | None,
 ) -> PythonInfo | Exception:
-    path = Path(os.path.abspath(exe))  # ruff:ignore[os-path-abspath]  # resolve() follows symlinks
+    path = Path(exe).absolute()
     key = path, executable_args
     if not ignore_cache and key in _CACHE:
         result = _CACHE[key]
