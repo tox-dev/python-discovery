@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import os
 import stat
 import sys
 import sysconfig
 from itertools import takewhile
 from pathlib import Path
-from subprocess import CalledProcessError, CompletedProcess, run
-from textwrap import dedent
+from subprocess import run
 from types import ModuleType
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -399,7 +399,7 @@ def test_tcl_tk_libs_queried_with_env(tmp_path: Path, mocker: MockerFixture) -> 
     tk_dir = tmp_path / "tk8.6"
     tk_dir.mkdir()
     _fake_tkinter(mocker, {"info library": "/tcl-lib", "set tk_library": str(tk_dir)}.__getitem__)
-    assert PythonInfoCollector._query_tcl_tk_libs() == ("/tcl-lib", str(tk_dir))
+    assert PythonInfoCollector._get_tcl_tk_libs() == ("/tcl-lib", str(tk_dir))
 
 
 def _fake_tkinter(mocker: MockerFixture, eval_side_effect: Callable[[str], str] | Exception) -> MockType:
@@ -431,42 +431,6 @@ class _TclError(Exception):
     ...
 
 
-def test_tcl_tk_probe_keeps_tcl_out_of_the_process(tmp_path: Path, mocker: MockerFixture) -> None:
-    # Tcl's fork handler would start a notifier thread in every later fork child of this process.
-    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
-    probe = dedent(
-        """
-        import json
-        from python_discovery import PythonInfo
-        info = PythonInfo()
-        print(json.dumps([info.tcl_lib, info.tk_lib]))
-        """
-    )
-    expected = json.loads(run([sys.executable, "-c", probe], capture_output=True, check=True, text=True).stdout)
-    _fake_tkinter(mocker, AssertionError("Tcl ran in the importing process"))
-
-    info = PythonInfo()
-
-    assert [info.tcl_lib, info.tk_lib] == expected
-
-
-@pytest.mark.parametrize(
-    "probe",
-    [
-        pytest.param({"side_effect": OSError("no interpreter")}, id="spawn-fails"),
-        pytest.param({"side_effect": CalledProcessError(1, "python")}, id="probe-fails"),
-        pytest.param({"return_value": CompletedProcess("python", 0, stdout=b"not json")}, id="garbled"),
-    ],
-)
-def test_tcl_tk_libs_none_when_the_probe_fails(
-    tmp_path: Path, mocker: MockerFixture, probe: dict[str, BaseException | CompletedProcess[bytes]]
-) -> None:
-    mocker.patch("subprocess.run", autospec=True, **probe)
-    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
-    info = PythonInfo()
-    assert (info.tcl_lib, info.tk_lib) == (None, None)
-
-
 @pytest.mark.parametrize(
     ("folder", "tk_version"),
     [
@@ -494,12 +458,12 @@ def test_tk_lib_resolved_without_loading_tk(
         sys.modules, {"_tkinter": mocker.create_autospec(ModuleType, instance=True, TK_VERSION=tk_version)}
     )
 
-    assert PythonInfoCollector._query_tcl_tk_libs() == (str(tcl_dir), str(tk_dir))
+    assert PythonInfoCollector._get_tcl_tk_libs() == (str(tcl_dir), str(tk_dir))
 
 
 def test_tcl_tk_libs_none_on_tcl_error(mocker: MockerFixture) -> None:
     _fake_tkinter(mocker, _TclError("fail"))
-    assert PythonInfoCollector._query_tcl_tk_libs() == (None, None)
+    assert PythonInfoCollector._get_tcl_tk_libs() == (None, None)
 
 
 def test_tcl_tk_libs_skip_tk_profile(mocker: MockerFixture) -> None:
@@ -509,8 +473,45 @@ def test_tcl_tk_libs_skip_tk_profile(mocker: MockerFixture) -> None:
         "python_discovery._py_info_collect.PythonInfoCollector._resolve_tk_lib", return_value=None, autospec=True
     )
 
-    assert PythonInfoCollector._query_tcl_tk_libs() == ("/tcl-lib", None)
+    assert PythonInfoCollector._get_tcl_tk_libs() == ("/tcl-lib", None)
     profile.assert_not_called()
+
+
+def test_tcl_tk_libs_come_from_a_child(mocker: MockerFixture) -> None:
+    # Tcl's fork handler would start a notifier thread in every later fork child of this process.
+    library = run(
+        [sys.executable, "-c", "import tkinter; print(tkinter.Tcl().eval('info library'))"],
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+    ).stdout.strip()
+    mocker.patch.dict(os.environ, {"TCL_LIBRARY": library})
+    mocker.patch.dict(sys.modules)
+    sys.modules.pop("_tkinter", None)
+    _fake_tkinter(mocker, AssertionError("Tcl ran in this process"))
+
+    info = PythonInfo()
+
+    assert (info.tcl_lib, "_tkinter" in sys.modules) == (library, False)
+
+
+def test_tcl_tk_libs_none_when_the_child_fails(
+    tmp_path: Path, mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    mocker.patch(
+        "python_discovery._cached_py_info.run_subprocess",
+        return_value=(RuntimeError("probe failed"), None),
+        autospec=True,
+    )
+    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
+    caplog.set_level(logging.DEBUG, logger="python_discovery._py_info")
+
+    info = PythonInfo()
+
+    assert ((info.tcl_lib, info.tk_lib), caplog.messages) == (
+        (None, None),
+        [f"no Tcl and Tk libraries for {sys.executable}: probe failed"],
+    )
 
 
 def test_system_stdlib_empty_when_scheme_lacks_path(mocker: MockerFixture) -> None:

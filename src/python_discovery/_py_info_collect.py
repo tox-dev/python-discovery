@@ -20,15 +20,12 @@ if __name__ == "__main__" and sys.version_info[:2] < MIN_INTERROGATE_VERSION:  #
     )
     raise SystemExit(UNSUPPORTED_EXIT_CODE)
 
-import inspect
 import json
 import os
 import platform
 import re
 import struct
-import subprocess  # ruff:ignore[suspicious-subprocess-import] the Tcl probe runs this interpreter
 import sysconfig
-import textwrap
 import warnings
 from collections import namedtuple
 
@@ -300,7 +297,8 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
 
         self.sysconfig_vars = {i: sysconfig.get_config_var(i or "") for i in config_var_keys}
 
-        if "TCL_LIBRARY" in os.environ:
+        # Inside another process PythonInfo asks the interrogation script, so Tcl's fork handler stays out of it.
+        if __name__ == "__main__" and "TCL_LIBRARY" in os.environ:  # pragma: no cover # runs as the script
             self.tcl_lib, self.tk_lib = self._get_tcl_tk_libs()
         else:
             self.tcl_lib, self.tk_lib = None, None
@@ -316,35 +314,7 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
         self._creators = None  # virtualenv-specific, set via monkey-patch
 
     @staticmethod
-    def _get_tcl_tk_libs():
-        if __name__ == "__main__":  # pragma: no cover # the interrogation script already runs in its own process
-            return PythonInfoCollector._query_tcl_tk_libs()
-        # Tcl registers a fork handler that starts a notifier thread in every later fork child of the process that
-        # loads it, and that thread can deadlock the child before exec, so the importing process asks a child.
-        # The source comes over stdin because a zipapp has no file for the child to run.
-        script = textwrap.dedent(
-            """
-            import json, sys
-            namespace = {"__name__": "_tcl_tk_probe"}
-            exec(sys.stdin.read(), namespace)
-            sys.stdout.write(json.dumps(namespace["PythonInfoCollector"]._query_tcl_tk_libs()))
-            """
-        )
-        try:
-            probe = subprocess.run(  # ruff:ignore[subprocess-without-shell-equals-true] runs this interpreter # novermin
-                [sys.executable, "-c", script],
-                input=inspect.getsource(sys.modules[__name__]).encode("utf-8"),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                check=True,
-            )
-            tcl_lib, tk_lib = json.loads(probe.stdout.decode("utf-8"))
-        except (OSError, ValueError, subprocess.CalledProcessError):
-            return None, None
-        return tcl_lib, tk_lib
-
-    @staticmethod
-    def _query_tcl_tk_libs():  # pragma: no cover # tkinter availability varies; tested with a fake tkinter
+    def _get_tcl_tk_libs():  # pragma: no cover # tkinter availability varies; tested indirectly via __init__
         # Detect the tcl and tk libraries using tkinter.
         tcl_lib, tk_lib = None, None
         try:

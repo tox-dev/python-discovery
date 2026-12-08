@@ -24,9 +24,9 @@ from python_discovery._cached_py_info import (
     _get_via_file_cache,
     _load_cached_py_info,
     _resolve_py_info_script,
-    _run_subprocess,
     _script_hash,
     gen_cookie,
+    run_subprocess,
 )
 
 if TYPE_CHECKING:
@@ -79,7 +79,7 @@ def test_resolve_py_info_script_pkgutil_returns_none(mocker: MockerFixture) -> N
 
 
 def test_run_subprocess_success() -> None:
-    failure, result = _run_subprocess(PythonInfo, sys.executable, dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
     assert failure is None
     assert result is not None
     assert isinstance(result, PythonInfo)
@@ -87,12 +87,12 @@ def test_run_subprocess_success() -> None:
 
 def test_run_subprocess_skips_child_fd_close_loop(mocker: MockerFixture) -> None:
     popen: Final[MockType] = mocker.patch("python_discovery._cached_py_info.Popen", autospec=True, side_effect=Popen)
-    failure, result = _run_subprocess(PythonInfo, sys.executable, dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
     assert (failure, isinstance(result, PythonInfo), popen.call_args.kwargs["close_fds"]) == (None, True, False)
 
 
 def test_run_subprocess_bad_exe() -> None:
-    failure, result = _run_subprocess(PythonInfo, "/nonexistent/python", dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, "/nonexistent/python", dict(os.environ))
     assert failure is not None
     assert result is None
     assert isinstance(failure, RuntimeError)
@@ -102,7 +102,7 @@ def test_run_subprocess_invalid_json(mocker: MockerFixture) -> None:
     mocker.patch(
         "python_discovery._cached_py_info.Popen", return_value=_mock_process(mocker, "not json", "", 0), autospec=True
     )
-    failure, result = _run_subprocess(PythonInfo, sys.executable, dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
     assert failure is not None
     assert result is None
 
@@ -165,7 +165,7 @@ def test_run_subprocess_with_cookies(mocker: MockerFixture) -> None:
     mocker.patch("python_discovery._cached_py_info.gen_cookie", side_effect=[start_cookie, end_cookie], autospec=True)
 
     mock_stdout = mocker.patch("sys.stdout", autospec=True)
-    failure, result = _run_subprocess(PythonInfo, sys.executable, dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
 
     assert failure is None
     assert result is not None
@@ -185,7 +185,7 @@ def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:
     )
     launcher.chmod(0o755)
 
-    failure, result = _run_subprocess(PythonInfo, str(launcher), dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, str(launcher), dict(os.environ))
 
     assert failure is None
     assert result is not None
@@ -196,7 +196,7 @@ def test_run_subprocess_timeout(mocker: MockerFixture) -> None:
     mocker.patch(
         "python_discovery._cached_py_info._collect_query_output", return_value=("", "timed out", -1), autospec=True
     )
-    failure, result = _run_subprocess(PythonInfo, sys.executable, dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
     assert failure is not None
     assert "timed out" in str(failure)
     assert result is None
@@ -208,7 +208,7 @@ def test_run_subprocess_nonzero_exit(mocker: MockerFixture) -> None:
         return_value=_mock_process(mocker, "some output", "some error", 1),
         autospec=True,
     )
-    failure, result = _run_subprocess(PythonInfo, sys.executable, dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
     assert failure is not None
     assert "failed to query" in str(failure)
     assert result is None
@@ -224,7 +224,7 @@ def test_run_subprocess_rejects_large_output(tmp_path: Path, stream: str) -> Non
     )
     exe.chmod(0o755)
 
-    failure, result = _run_subprocess(PythonInfo, str(exe), dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, str(exe), dict(os.environ))
     assert result is None
     assert failure is not None
     assert "produced more than" in str(failure)
@@ -381,7 +381,7 @@ def test_get_via_file_cache_other_file_system_encoding(tmp_path: Path, mocker: M
     assert data is not None
     store.write({**data, "file_system_encoding": "another-encoding"})
     query = mocker.patch(
-        "python_discovery._cached_py_info._run_subprocess", return_value=(None, PythonInfo()), autospec=True
+        "python_discovery._cached_py_info.run_subprocess", return_value=(None, PythonInfo()), autospec=True
     )
 
     assert isinstance(_get_via_file_cache(PythonInfo, cache, path, sys.executable, env), PythonInfo)
@@ -404,7 +404,7 @@ def test_from_exe_retry_on_first_failure(
     cache = DiskCache(tmp_path)
     error = RuntimeError("fail")
     mocker.patch(
-        "python_discovery._cached_py_info._run_subprocess",
+        "python_discovery._cached_py_info.run_subprocess",
         side_effect=[(error, None), (None, PythonInfo())],
         autospec=True,
     )
@@ -426,7 +426,7 @@ def test_get_via_file_cache_hash_oserror(tmp_path: Path, mocker: MockerFixture) 
 def test_get_via_file_cache_py_info_none(tmp_path: Path, mocker: MockerFixture) -> None:
     cache = DiskCache(tmp_path)
     mocker.patch(
-        "python_discovery._cached_py_info._run_subprocess",
+        "python_discovery._cached_py_info.run_subprocess",
         return_value=(None, None),
         autospec=True,
     )
@@ -620,7 +620,7 @@ def popen(mocker: MockerFixture) -> MockType:
 
 
 def test_executable_args_precede_query_script(popen: MockType) -> None:
-    _run_subprocess(PythonInfo, _LAUNCHER, dict(os.environ), _ARGS)
+    run_subprocess(PythonInfo, _LAUNCHER, dict(os.environ), _ARGS)
 
     cmd = popen.call_args.args[0]
     assert cmd.startswith(f"{list2cmdline([_LAUNCHER])} {_ARGS} ")
@@ -629,7 +629,7 @@ def test_executable_args_precede_query_script(popen: MockType) -> None:
 
 @pytest.mark.usefixtures("popen")
 def test_executable_args_report_the_selected_interpreter() -> None:
-    failure, result = _run_subprocess(PythonInfo, _LAUNCHER, dict(os.environ), _ARGS)
+    failure, result = run_subprocess(PythonInfo, _LAUNCHER, dict(os.environ), _ARGS)
 
     assert failure is None
     assert result is not None
@@ -640,7 +640,7 @@ def test_executable_args_disk_entry_not_reused_without_args(tmp_path: Path, mock
     with_args, without_args = PythonInfo(), PythonInfo()
     with_args.executable = "selected"
     query = mocker.patch(
-        "python_discovery._cached_py_info._run_subprocess",
+        "python_discovery._cached_py_info.run_subprocess",
         side_effect=[(None, with_args), (None, without_args)],
         autospec=True,
     )

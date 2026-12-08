@@ -1,3 +1,5 @@
-With ``TCL_LIBRARY`` set, importing ``python_discovery`` no longer loads Tcl into the importing process. Tcl's fork
-handler started a notifier thread in every later fork child of that process, which could hang ``subprocess`` on macOS
-before ``exec``; the Tcl and Tk library lookup for the running interpreter now runs in a child process.
+With ``TCL_LIBRARY`` set, :class:`~python_discovery.PythonInfo` for the running interpreter no longer loads Tcl into
+that process, which happened on the first :meth:`~python_discovery.PythonInfo.from_exe`,
+:meth:`~python_discovery.PythonInfo.current` or ``PythonInfo()`` call. Tcl's fork handler started a notifier thread in
+every later fork child of the process, which could hang ``subprocess`` on macOS before ``exec``. The Tcl and Tk
+libraries now come from the interrogation script run in a child process.
