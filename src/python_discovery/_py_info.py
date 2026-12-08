@@ -135,6 +135,9 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 
     def __init__(self) -> None:
         self.__dict__.update(self.from_dict(PythonInfoCollector().to_dict()).__dict__)
+        if "TCL_LIBRARY" in os.environ and sys.platform != "win32":
+            # Loaded Tcl can hang every later fork child before exec, so a child process asks it.
+            self.tcl_lib, self.tk_lib = _tcl_tk_libs_from_a_child()
 
     @classmethod
     def from_dict(cls, data: dict[str, InfoValue]) -> PythonInfo:
@@ -712,6 +715,19 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 
         sorted_discovered = sorted(discovered, key=sort_by, reverse=True)  # sort by priority in decreasing order
         return sorted_discovered[0]
+
+
+def _tcl_tk_libs_from_a_child() -> tuple[str | None, str | None]:
+    from ._cached_py_info import run_subprocess  # ruff:ignore[import-outside-top-level] import cycle
+
+    try:
+        failure, info = run_subprocess(PythonInfo, sys.executable, os.environ)
+    except OSError as error:  # a missing interrogation script or a failed copy of it out of a zip
+        failure, info = error, None
+    if info is None:
+        _LOGGER.debug("no Tcl and Tk libraries for %s: %s", sys.executable, failure)
+        return None, None
+    return info.tcl_lib, info.tk_lib
 
 
 class VersionInfo(NamedTuple):

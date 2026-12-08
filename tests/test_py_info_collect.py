@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import os
 import stat
 import sys
@@ -9,6 +10,7 @@ import sysconfig
 from itertools import takewhile
 from pathlib import Path
 from subprocess import run
+from textwrap import dedent
 from types import ModuleType
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -17,7 +19,7 @@ import vermin
 
 import python_discovery
 from python_discovery import PythonInfo
-from python_discovery._py_info_collect import _decoded_as
+from python_discovery._py_info_collect import PythonInfoCollector, _decoded_as
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -398,9 +400,7 @@ def test_tcl_tk_libs_queried_with_env(tmp_path: Path, mocker: MockerFixture) -> 
     tk_dir = tmp_path / "tk8.6"
     tk_dir.mkdir()
     _fake_tkinter(mocker, {"info library": "/tcl-lib", "set tk_library": str(tk_dir)}.__getitem__)
-    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
-    info = PythonInfo()
-    assert (info.tcl_lib, info.tk_lib) == ("/tcl-lib", str(tk_dir))
+    assert PythonInfoCollector._get_tcl_tk_libs() == ("/tcl-lib", str(tk_dir))
 
 
 def _fake_tkinter(mocker: MockerFixture, eval_side_effect: Callable[[str], str] | Exception) -> MockType:
@@ -458,32 +458,110 @@ def test_tk_lib_resolved_without_loading_tk(
     mocker.patch.dict(
         sys.modules, {"_tkinter": mocker.create_autospec(ModuleType, instance=True, TK_VERSION=tk_version)}
     )
-    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tcl_dir)})
 
-    info = PythonInfo()
-
-    assert (info.tcl_lib, info.tk_lib) == (str(tcl_dir), str(tk_dir))
+    assert PythonInfoCollector._get_tcl_tk_libs() == (str(tcl_dir), str(tk_dir))
 
 
-def test_tcl_tk_libs_none_on_tcl_error(tmp_path: Path, mocker: MockerFixture) -> None:
+def test_tcl_tk_libs_none_without_tkinter(mocker: MockerFixture) -> None:
+    mocker.patch.dict(sys.modules, {"tkinter": None})
+    assert PythonInfoCollector._get_tcl_tk_libs() == (None, None)
+
+
+def test_tcl_tk_libs_none_on_tcl_error(mocker: MockerFixture) -> None:
     _fake_tkinter(mocker, _TclError("fail"))
-    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
-    info = PythonInfo()
-    assert (info.tcl_lib, info.tk_lib) == (None, None)
+    assert PythonInfoCollector._get_tcl_tk_libs() == (None, None)
 
 
-def test_tcl_tk_libs_skip_tk_profile(tmp_path: Path, mocker: MockerFixture) -> None:
+def test_tcl_tk_libs_skip_tk_profile(mocker: MockerFixture) -> None:
     profile = _fake_tkinter(mocker, {"info library": "/tcl-lib"}.__getitem__)
     profile.side_effect = AssertionError("Tk profile loaded")
     mocker.patch(
         "python_discovery._py_info_collect.PythonInfoCollector._resolve_tk_lib", return_value=None, autospec=True
     )
-    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
+
+    assert PythonInfoCollector._get_tcl_tk_libs() == ("/tcl-lib", None)
+    profile.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork, so it probes Tcl in process")
+def test_tcl_tk_libs_come_from_a_child(tmp_path: Path, mocker: MockerFixture) -> None:
+    # Tcl's fork handler would start a notifier thread in every later fork child of this process.
+    (tmp_path / "tkinter.py").write_text(
+        dedent(
+            """
+            import os
+
+
+            class TclError(Exception):
+                pass
+
+
+            class Tk:
+                def __init__(self, useTk=True):
+                    pass
+
+                def eval(self, script):
+                    if script == "info library":
+                        return os.environ["TCL_LIBRARY"]
+                    if script == "set tk_library":
+                        return os.path.join(os.path.dirname(os.environ["TCL_LIBRARY"]), "tk8.6")
+                    raise TclError(script)
+            """
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "_tkinter.py").write_text('TK_VERSION = "8.6"\n', encoding="utf-8")
+    library, tk_library = str(tmp_path / "tcl8.6"), tmp_path / "tk8.6"
+    tk_library.mkdir()
+    mocker.patch.dict(os.environ, {"PYTHONPATH": str(tmp_path), "TCL_LIBRARY": library})
+    mocker.patch.dict(sys.modules)
+    sys.modules.pop("_tkinter", None)
+    _fake_tkinter(mocker, AssertionError("Tcl ran in this process"))
 
     info = PythonInfo()
 
-    assert info.tcl_lib == "/tcl-lib"
-    profile.assert_not_called()
+    assert (info.tcl_lib, info.tk_lib, "_tkinter" in sys.modules) == (library, str(tk_library), False)
+
+
+def test_tcl_tk_libs_probed_in_process_on_windows(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tk_dir = tmp_path / "tk8.6"
+    tk_dir.mkdir()
+    _fake_tkinter(mocker, {"info library": "/tcl-lib", "set tk_library": str(tk_dir)}.__getitem__)
+    child = mocker.patch("python_discovery._cached_py_info.run_subprocess", autospec=True)
+    mocker.patch.dict(os.environ, {"TCL_LIBRARY": "/tcl-lib"})
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    info = PythonInfo()
+
+    assert (info.tcl_lib, info.tk_lib, child.call_count) == ("/tcl-lib", str(tk_dir), 0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork, so it probes Tcl in process")
+@pytest.mark.parametrize(
+    "probe",
+    [
+        pytest.param([(RuntimeError("probe failed"), None)], id="failed-probe"),
+        pytest.param(FileNotFoundError("probe failed"), id="missing-script"),
+    ],
+)
+def test_tcl_tk_libs_none_when_the_child_fails(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+    probe: list[tuple[RuntimeError, None]] | FileNotFoundError,
+) -> None:
+    mocker.patch("python_discovery._cached_py_info.run_subprocess", autospec=True, side_effect=probe)
+    mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
+    caplog.set_level(logging.DEBUG, logger="python_discovery._py_info")
+
+    info = PythonInfo()
+
+    assert ((info.tcl_lib, info.tk_lib), caplog.messages) == (
+        (None, None),
+        [f"no Tcl and Tk libraries for {sys.executable}: probe failed"],
+    )
 
 
 def test_system_stdlib_empty_when_scheme_lacks_path(mocker: MockerFixture) -> None:

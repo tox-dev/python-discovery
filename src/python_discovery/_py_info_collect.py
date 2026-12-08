@@ -297,7 +297,8 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
 
         self.sysconfig_vars = {i: sysconfig.get_config_var(i or "") for i in config_var_keys}
 
-        if "TCL_LIBRARY" in os.environ:
+        # Outside Windows, PythonInfo asks a child process so Tcl stays out of the caller.
+        if "TCL_LIBRARY" in os.environ and (__name__ == "__main__" or sys.platform == "win32"):
             self.tcl_lib, self.tk_lib = self._get_tcl_tk_libs()
         else:
             self.tcl_lib, self.tk_lib = None, None
@@ -313,7 +314,7 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
         self._creators = None  # virtualenv-specific, set via monkey-patch
 
     @staticmethod
-    def _get_tcl_tk_libs():  # pragma: no cover # tkinter availability varies; tested indirectly via __init__
+    def _get_tcl_tk_libs():
         # Detect the tcl and tk libraries using tkinter.
         tcl_lib, tk_lib = None, None
         try:

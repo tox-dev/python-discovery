@@ -64,7 +64,6 @@ if TYPE_CHECKING:
 
 
 _CACHE: Final[OrderedDict[tuple[Path, str | None], PythonInfo | Exception]] = OrderedDict()
-_CACHE[Path(sys.executable).absolute(), None] = PythonInfo()
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 _PY_INFO_SCRIPT: Final[Path] = Path(__file__).resolve().parent / "_py_info_collect.py"
 _MAX_QUERY_OUTPUT: Final[int] = 1 << 20
@@ -153,10 +152,10 @@ def _get_via_file_cache(  # ruff:ignore[too-many-arguments] each argument is a s
     with py_info_store.locked():
         if (cached := _read_cache_entry(cls, py_info_store, entry_meta)) is not None:
             return cached
-        failure, py_info = _run_subprocess(cls, exe, env, executable_args)
+        failure, py_info = run_subprocess(cls, exe, env, executable_args)
         if failure is not None and not isinstance(failure, _UnsupportedInterpreterError):
             _LOGGER.debug("first subprocess attempt failed for %s (%s), retrying", exe, failure)
-            failure, py_info = _run_subprocess(cls, exe, env, executable_args)
+            failure, py_info = run_subprocess(cls, exe, env, executable_args)
         if isinstance(failure, _UnsupportedInterpreterError):
             _LOGGER.warning("%s", failure)
             if _cacheable_result(path, failure):
@@ -208,7 +207,7 @@ def _load_cached_py_info(
     return py_info
 
 
-def _run_subprocess(
+def run_subprocess(
     cls: type[PythonInfo],
     exe: str,
     env: Mapping[str, str],
@@ -481,8 +480,12 @@ def clear(cache: PyInfoCache) -> None:
     _CACHE.clear()
 
 
+# Seeded last, since PythonInfo() may call run_subprocess.
+_CACHE[Path(sys.executable).absolute(), None] = PythonInfo()
+
 __all__ = [
     "LogCmd",
     "clear",
     "from_exe",
+    "run_subprocess",
 ]
