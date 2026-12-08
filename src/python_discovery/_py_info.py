@@ -135,7 +135,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 
     def __init__(self) -> None:
         self.__dict__.update(self.from_dict(PythonInfoCollector().to_dict()).__dict__)
-        if "TCL_LIBRARY" in os.environ:
+        if "TCL_LIBRARY" in os.environ and sys.platform != "win32":
             # Tcl registers a fork handler that starts a notifier thread in every later fork child of the process that
             # loads it, and that thread can deadlock the child before exec, so the interrogation script asks Tcl.
             self.tcl_lib, self.tk_lib = _tcl_tk_libs_from_a_child()
@@ -721,7 +721,10 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 def _tcl_tk_libs_from_a_child() -> tuple[str | None, str | None]:
     from ._cached_py_info import run_subprocess  # ruff:ignore[import-outside-top-level] import cycle
 
-    failure, info = run_subprocess(PythonInfo, sys.executable, os.environ)
+    try:
+        failure, info = run_subprocess(PythonInfo, sys.executable, os.environ)
+    except OSError as error:  # a missing interrogation script or a failed copy of it out of a zip
+        failure, info = error, None
     if info is None:
         _LOGGER.debug("no Tcl and Tk libraries for %s: %s", sys.executable, failure)
         return None, None
