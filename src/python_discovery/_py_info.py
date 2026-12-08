@@ -136,8 +136,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
     def __init__(self) -> None:
         self.__dict__.update(self.from_dict(PythonInfoCollector().to_dict()).__dict__)
         if "TCL_LIBRARY" in os.environ and sys.platform != "win32":
-            # Tcl registers a fork handler that starts a notifier thread in every later fork child of the process that
-            # loads it, and that thread can deadlock the child before exec, so the interrogation script asks Tcl.
+            # Loaded Tcl can hang every later fork child before exec, so a child process asks it.
             self.tcl_lib, self.tk_lib = _tcl_tk_libs_from_a_child()
 
     @classmethod

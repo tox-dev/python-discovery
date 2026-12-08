@@ -480,7 +480,7 @@ def clear(cache: PyInfoCache) -> None:
     _CACHE.clear()
 
 
-# Seeded once the module is complete: with TCL_LIBRARY set, PythonInfo() runs run_subprocess.
+# Seeded last, since PythonInfo() may call run_subprocess.
 _CACHE[Path(sys.executable).absolute(), None] = PythonInfo()
 
 __all__ = [

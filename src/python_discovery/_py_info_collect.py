@@ -297,7 +297,7 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
 
         self.sysconfig_vars = {i: sysconfig.get_config_var(i or "") for i in config_var_keys}
 
-        # Outside Windows PythonInfo asks the interrogation script, which keeps Tcl's fork handler out of its process.
+        # Outside Windows, PythonInfo asks a child process so Tcl stays out of the caller.
         if "TCL_LIBRARY" in os.environ and (__name__ == "__main__" or sys.platform == "win32"):
             self.tcl_lib, self.tk_lib = self._get_tcl_tk_libs()
         else:
