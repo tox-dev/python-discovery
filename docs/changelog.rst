@@ -6,6 +6,21 @@
 
 .. towncrier release notes start
 
+.. _release-1-9-11:
+
+**********************
+ v1.9.11 (2026-12-08)
+**********************
+
+.. _release-1-9-11-fixed:
+
+Fixed
+-----
+
+- With ``TCL_LIBRARY`` set, :class:`~python_discovery.PythonInfo` no longer loads Tcl into the calling process outside
+  Windows, so its later ``subprocess`` calls can no longer hang on macOS before ``exec`` (:pr:`299`) by
+  :user:`gaborbernat`.
+
 .. _release-1-9-10:
 
 **********************
