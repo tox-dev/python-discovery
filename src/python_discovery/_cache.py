@@ -108,24 +108,23 @@ class DiskCache:
         return DiskContentStore(self._py_info_dir, sha256(fsencode(path)).hexdigest())
 
     def _trusted_folder(self) -> bool:
-        if not hasattr(os, "geteuid"):
-            return True
-        folder = self._py_info_dir
-        private = {self._root, folder.parent, folder}
-        for candidate in (*reversed(folder.parents), folder):
-            try:
+        if hasattr(os, "geteuid"):  # pragma: posix cover
+            folder = self._py_info_dir
+            private = {self._root, folder.parent, folder}
+            for candidate in (*reversed(folder.parents), folder):
                 try:
-                    status = candidate.lstat()
-                except FileNotFoundError:
-                    candidate.mkdir(exist_ok=True)
-                    status = candidate.lstat()
-            except OSError:
-                _LOGGER.warning("not caching in %s", candidate, exc_info=True)
-                return False
-            writable_ok = candidate not in private and bool(status.st_mode & stat.S_ISVTX)
-            if not _trusted_directory(status, writable_ok=writable_ok):
-                _LOGGER.warning("not caching in untrusted directory %s", candidate)
-                return False
+                    try:
+                        status = candidate.lstat()
+                    except FileNotFoundError:
+                        candidate.mkdir(exist_ok=True)
+                        status = candidate.lstat()
+                except OSError:
+                    _LOGGER.warning("not caching in %s", candidate, exc_info=True)
+                    return False
+                writable_ok = candidate not in private and bool(status.st_mode & stat.S_ISVTX)
+                if not _trusted_directory(status, writable_ok=writable_ok):
+                    _LOGGER.warning("not caching in untrusted directory %s", candidate)
+                    return False
         return True
 
     @property
@@ -240,7 +239,7 @@ class DiskContentStore:
         from filelock import FileLock  # ruff:ignore[import-outside-top-level] filelock is needed only when locking
 
         self._folder.mkdir(parents=True, exist_ok=True)
-        if os.name == "posix":
+        if os.name == "posix":  # pragma: posix cover
             group_shared = bool(self._folder.stat().st_mode & stat.S_IWGRP)
             lock_folder = self._folder / "locks-v2"
             lock_folder.mkdir(mode=0o770 if group_shared else 0o700, exist_ok=True)
@@ -257,7 +256,7 @@ class DiskContentStore:
             yield
 
 
-def _trusted_directory(status: os.stat_result, *, writable_ok: bool) -> bool:
+def _trusted_directory(status: os.stat_result, *, writable_ok: bool) -> bool:  # pragma: posix cover
     return (
         stat.S_ISDIR(status.st_mode)
         and status.st_uid in {os.geteuid(), 0}

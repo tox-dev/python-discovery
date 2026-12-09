@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 import os
-import shutil
-import subprocess
+import runpy
 import sys
 import textwrap
 from contextlib import AbstractContextManager
 from pathlib import Path
+from subprocess import check_call, list2cmdline
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,7 +19,6 @@ if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="propose_interpreters calls from_exe with Windows paths")
 @pytest.mark.usefixtures("_mock_registry")
 @pytest.mark.usefixtures("_mock_interpreter_query")
 @pytest.mark.parametrize(
@@ -63,16 +61,11 @@ def test_propose_interpreters(string_spec: str, expected_exe: str) -> None:
     assert interpreter.executable == expected_exe
 
 
-@pytest.mark.usefixtures("_mock_registry")
-def test_pep514_discovers_interpreters() -> None:
-    from python_discovery._windows._pep514 import discover_pythons
+@pytest.mark.usefixtures("_mock_registry", "_mock_interpreter_query")
+def test_propose_interpreters_rejects_failed_and_mismatched_probes() -> None:
+    from python_discovery._windows._propose import propose_interpreters
 
-    interpreters = list(discover_pythons())
-    assert len(interpreters) == 12
-    companies = {i[0] for i in interpreters}
-    assert "ContinuumAnalytics" in companies
-    assert "PythonCore" in companies
-    assert "CompanyA" in companies
+    assert list(propose_interpreters(spec=PythonSpec.from_string_spec("cpython3.7"), cache=None, env={})) == []
 
 
 @pytest.mark.usefixtures("_mock_registry")
@@ -95,7 +88,6 @@ def test_pep514_parse_functions() -> None:
         _parse_version(2778)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="path joining differs on POSIX")
 @pytest.mark.usefixtures("_mock_registry")
 def test_pep514() -> None:
     from python_discovery._windows._pep514 import discover_pythons
@@ -173,12 +165,11 @@ def test_pep514() -> None:
     ]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="path joining differs on POSIX")
 @pytest.mark.usefixtures("_mock_registry")
 def test_pep514_run(capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture) -> None:
-    from python_discovery._windows._pep514 import _run
+    from python_discovery._windows import _pep514
 
-    _run()
+    runpy.run_path(_pep514.__file__, run_name="__main__")
     out, err = capsys.readouterr()
     py = r"C:\\Users\\user\\AppData\\Local\\Programs\\Python"
     expected = textwrap.dedent(
@@ -209,6 +200,7 @@ def test_pep514_run(capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptur
         f"{prefix}HKEY_CURRENT_USER/PythonCore/3.12/SysVersion error: invalid format magic",
         f"{prefix}HKEY_CURRENT_USER/PythonCore/3.X/SysVersion error: version is not string: 2778",
         f"{prefix}HKEY_CURRENT_USER/PythonCore/3.X error: invalid format 3.X",
+        f"{prefix}HKEY_CURRENT_USER/CompanyA/3.6/DisplayName error: display name is not string: 42",
     ]
     assert caplog.messages == expected_logs
 
@@ -299,31 +291,66 @@ def test_pep514_rejects_non_string_executable_arguments(
     assert load_exe_with_args(42) is None
 
 
-def _launcher_selects_311() -> bool:
-    launcher = shutil.which("py")
-    return launcher is not None and subprocess.run([launcher, "-3.11", "-c", "pass"], check=False).returncode == 0
+@pytest.mark.skipif(sys.platform != "win32", reason="registry discovery runs on Windows")
+def test_iter_interpreters_includes_new_registry_paths(
+    mocker: MockerFixture,
+    tmp_path: Path,
+) -> None:  # pragma: win32 cover
+    from python_discovery import PythonInfo, iter_interpreters
 
-
-@pytest.mark.skipif(
-    sys.platform != "win32" or not _launcher_selects_311(), reason="requires the Windows launcher with Python 3.11"
-)
-def test_pep514_launcher_arguments_select_interpreter(mocker: MockerFixture, tmp_path: Path) -> None:
-    from python_discovery import DiskCache
-    from python_discovery._windows._propose import propose_interpreters
-
-    launcher = shutil.which("py")
-    assert launcher is not None
-    script = (
-        "import json, struct, sys; print(json.dumps([sys.executable, *sys.version_info[:2], struct.calcsize('P') * 8]))"
-    )
-    probe = subprocess.run([launcher, "-3.11", "-c", script], capture_output=True, text=True, check=True)
-    selected, major, minor, arch = json.loads(probe.stdout)
+    current = PythonInfo.current_system()
+    duplicate = PythonInfo.from_dict(current.to_dict())
+    duplicate.system_executable = str(tmp_path / "duplicate.exe")
+    unseen = PythonInfo.from_dict(current.to_dict())
+    unseen.executable = unseen.system_executable = str(tmp_path / "unseen.exe")
     mocker.patch(
         "python_discovery._windows._propose.discover_pythons",
-        return_value=[("PythonCore", major, minor, arch, False, launcher, "-3.11")],
+        return_value=[
+            ("PythonCore", None, None, info.architecture, info.free_threaded, info.executable, None)
+            for info in (duplicate, unseen)
+        ],
+        autospec=True,
+    )
+    mocker.patch.object(PythonInfo, "_from_exe_with_args", side_effect=[duplicate, unseen], autospec=True)
+    env = {"PATH": "", "UV_PYTHON_INSTALL_DIR": str(tmp_path / "uv")}
+
+    assert [info.system_executable for info in iter_interpreters(env=env)] == [
+        current.system_executable,
+        unseen.system_executable,
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PEP 514 arguments use Windows command-line syntax")
+def test_pep514_selects_interpreter_through_launcher(  # pragma: win32 cover
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    from python_discovery import DiskCache, PythonInfo
+    from python_discovery._windows._propose import propose_interpreters
+
+    venv = tmp_path / "launcher env"
+    check_call([sys.executable, "-m", "venv", "--without-pip", str(venv)])
+    launcher_exe = venv / "Scripts" / "python.exe"
+    selected = PythonInfo.current_system()
+    launcher_script = tmp_path / "select python.py"
+    launcher_script.write_text(
+        f"import subprocess, sys\nraise SystemExit(subprocess.call([{selected.system_exe!r}, *sys.argv[1:]]))\n",
+        encoding="utf-8",
+    )
+    mocker.patch(
+        "python_discovery._windows._propose.discover_pythons",
+        return_value=[
+            (
+                "PythonCore",
+                None,
+                None,
+                selected.architecture,
+                selected.free_threaded,
+                str(launcher_exe),
+                list2cmdline([str(launcher_script)]),
+            ),
+        ],
         autospec=True,
     )
 
-    info = next(propose_interpreters(PythonSpec.from_string_spec("python3.11"), DiskCache(tmp_path), os.environ))
-
-    assert Path(info.executable).samefile(selected)
+    info = next(propose_interpreters(PythonSpec.from_string_spec("python"), DiskCache(tmp_path / "cache"), os.environ))
+    assert Path(info.executable).samefile(selected.system_exe)

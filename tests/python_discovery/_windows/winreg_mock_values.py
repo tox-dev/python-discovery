@@ -10,7 +10,7 @@ _HIVE_OPEN: Final[dict[tuple[int, str, int, int], int | OSError]] = {
         "The system cannot find the file specified",
     ),
 }
-_KEY_OPEN: Final[dict[int, dict[str, int]]] = {
+_KEY_OPEN: Final[dict[int, dict[str, int | OSError]]] = {
     78701152: {
         "Anaconda310-32\\InstallPath": 78703200,
         "Anaconda310-32": 78703568,
@@ -46,7 +46,7 @@ _KEY_OPEN: Final[dict[int, dict[str, int]]] = {
         "3.6": 88820000,
     },
 }
-_VALUE_COLLECT: Final[dict[int, dict[str, tuple[str, int] | OSError]]] = {
+_VALUE_COLLECT: Final[dict[int, dict[str | None, tuple[str | int, int] | OSError]]] = {
     78703568: {"SysVersion": ("3.10", 1), "SysArchitecture": ("32bit", 1), "DisplayName": ("Python 3.10 (32-bit)", 1)},
     78703200: {
         "ExecutablePath": ("C:\\Users\\user\\Miniconda3\\python.exe", 1),
@@ -139,11 +139,7 @@ _VALUE_COLLECT: Final[dict[int, dict[str, tuple[str, int] | OSError]]] = {
         "ExecutablePath": ("Z:\\CompanyA\\Python\\3.6\\python.exe", 1),
         "ExecutableArguments": OSError(2, "The system cannot find the file specified"),
     },
-    88820000: {
-        "SysVersion": ("3.6", 1),
-        "SysArchitecture": ("64bit", 1),
-        "DisplayName": OSError(2, "The system cannot find the file specified"),
-    },
+    88820000: {"SysVersion": ("3.6", 1), "SysArchitecture": ("64bit", 1), "DisplayName": (42, 4)},
 }
 _ENUM_COLLECT: Final[dict[int, list[str | OSError]]] = {
     78701856: [

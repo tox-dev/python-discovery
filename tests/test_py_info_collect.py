@@ -104,7 +104,7 @@ def test_script_payload_loads_as_python_info() -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows file names are not bytes")
-def test_script_names_files_as_host_does(tmp_path: Path) -> None:
+def test_script_names_files_as_host_does(tmp_path: Path) -> None:  # pragma: posix cover
     python = tmp_path / os.fsdecode(b"p\xc3\xa8re") / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
@@ -115,8 +115,8 @@ def test_script_names_files_as_host_does(tmp_path: Path) -> None:
     assert json.loads(out.stdout)["executable"] == os.fsencode(python).decode("iso8859-1")
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows file names are not bytes")
-def test_decoded_as_other_file_system_encoding() -> None:
+def test_decoded_as_other_file_system_encoding(mocker: MockerFixture) -> None:
+    mocker.patch("python_discovery._py_info_collect.os", autospec=True).name = "posix"
     name, lone_surrogate = os.fsdecode(b"/opt/p\xc3\xa8re"), "\ud800"
     data = {"prefix": name, "path": [name, lone_surrogate], "sysconfig_vars": {"LIBDIR": name, "Py_DEBUG": 0}}
     host_name = b"/opt/p\xc3\xa8re".decode("iso8859-1")
@@ -133,7 +133,7 @@ def test_decoded_as_own_file_system_encoding() -> None:
 
 
 @pytest.fixture
-def no_framework(mocker: MockerFixture) -> None:
+def no_framework(mocker: MockerFixture) -> None:  # pragma: posix cover
     get_config_var = sysconfig.get_config_var
     mocker.patch.object(
         sysconfig,
@@ -145,24 +145,24 @@ def no_framework(mocker: MockerFixture) -> None:
 
 
 @pytest.fixture
-def not_a_venv(mocker: MockerFixture) -> None:
+def not_a_venv(mocker: MockerFixture) -> None:  # pragma: posix cover
     mocker.patch.object(sys, "real_prefix", None, create=True)
     mocker.patch.object(sys, "base_prefix", sys.prefix)
 
 
-def _layout_regular_file(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_regular_file(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     exe = tmp_path / "python"
     exe.touch()
     return exe, exe
 
 
-def _layout_broken_symlink(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_broken_symlink(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     link = tmp_path / "python"
     link.symlink_to(tmp_path / "missing")
     return link, link
 
 
-def _layout_absolute_symlink(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_absolute_symlink(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     exe = tmp_path / "install" / "bin" / "python3.12"
     exe.parent.mkdir(parents=True)
     exe.touch()
@@ -172,7 +172,7 @@ def _layout_absolute_symlink(tmp_path: Path) -> tuple[Path, Path]:
     return link, exe
 
 
-def _layout_relative_chain(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_relative_chain(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     exe = tmp_path / "python3.12"
     exe.touch()
     (tmp_path / "python3").symlink_to("python3.12")
@@ -181,7 +181,7 @@ def _layout_relative_chain(tmp_path: Path) -> tuple[Path, Path]:
     return link, exe
 
 
-def _layout_tree_symlink(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_tree_symlink(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     real_bin = tmp_path / "install" / "bin"
     real_bin.mkdir(parents=True)
     (real_bin / "python3").touch()
@@ -191,7 +191,7 @@ def _layout_tree_symlink(tmp_path: Path) -> tuple[Path, Path]:
     return via_tree, via_tree
 
 
-def _layout_normpath_mismatch(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_normpath_mismatch(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     real_dir = tmp_path / "deep" / "real"
     real_dir.mkdir(parents=True)
     (tmp_path / "deep" / "exe").touch()
@@ -202,7 +202,7 @@ def _layout_normpath_mismatch(tmp_path: Path) -> tuple[Path, Path]:
     return via_link, via_link
 
 
-def _layout_stdlib_landmark(tmp_path: Path) -> tuple[Path, Path]:
+def _layout_stdlib_landmark(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
     exe = tmp_path / "install" / "bin" / "python3.12"
     exe.parent.mkdir(parents=True)
     exe.touch()
@@ -234,7 +234,7 @@ def test_system_executable_resolves_executable_symlink_only(
     tmp_path: Path,
     mocker: MockerFixture,
     layout: Callable[[Path], tuple[Path, Path]],
-) -> None:
+) -> None:  # pragma: posix cover
     path, expected = layout(tmp_path)
     mocker.patch.object(sys, "executable", str(path))
     assert PythonInfo().system_executable == str(expected)
@@ -250,7 +250,9 @@ def test_system_executable_resolves_executable_symlink_only(
         pytest.param("lib/{stdlib}/os.py", id="landmark"),
     ],
 )
-def test_system_executable_ignores_foreign_stdlib_landmark(tmp_path: Path, mocker: MockerFixture, foreign: str) -> None:
+def test_system_executable_ignores_foreign_stdlib_landmark(
+    tmp_path: Path, mocker: MockerFixture, foreign: str
+) -> None:  # pragma: posix cover
     link, _ = _layout_stdlib_landmark(tmp_path)
     foreign_path = str(tmp_path / "alias" / foreign.format(stdlib=Path(os.__file__).parent.name))
     real_lstat = os.lstat
@@ -267,8 +269,20 @@ def test_system_executable_ignores_foreign_stdlib_landmark(tmp_path: Path, mocke
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
+@pytest.mark.usefixtures("no_framework", "not_a_venv")
+def test_system_executable_keeps_stdlib_landmark_without_geteuid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # pragma: posix cover
+    link, expected = _layout_stdlib_landmark(tmp_path)
+    monkeypatch.delattr(os, "geteuid")
+    monkeypatch.setattr(sys, "executable", str(link))
+
+    assert PythonInfo().system_executable == str(expected)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
 @pytest.mark.usefixtures("not_a_venv")
-def test_system_executable_framework_symlink_kept(tmp_path: Path, mocker: MockerFixture) -> None:
+def test_system_executable_framework_symlink_kept(tmp_path: Path, mocker: MockerFixture) -> None:  # pragma: posix cover
     link, _exe = _layout_absolute_symlink(tmp_path)
     get_config_var = sysconfig.get_config_var
     mocker.patch.object(
@@ -340,7 +354,9 @@ def test_system_executable_from_existing_base(mocker: MockerFixture, tmp_path: P
 
 @pytest.mark.usefixtures("no_framework")
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX versioned executable fallback")
-def test_system_executable_prefers_exact_version_for_distinct_file(mocker: MockerFixture, tmp_path: Path) -> None:
+def test_system_executable_prefers_exact_version_for_distinct_file(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:  # pragma: posix cover
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     versioned = bin_dir / "python3.13"
@@ -355,7 +371,9 @@ def test_system_executable_prefers_exact_version_for_distinct_file(mocker: Mocke
 
 @pytest.mark.usefixtures("no_framework")
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable symlink")
-def test_system_executable_prefers_generic_alias_of_exact_version(mocker: MockerFixture, tmp_path: Path) -> None:
+def test_system_executable_prefers_generic_alias_of_exact_version(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:  # pragma: posix cover
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     versioned = bin_dir / "python3.13"
@@ -372,7 +390,7 @@ def test_system_executable_prefers_generic_alias_of_exact_version(mocker: Mocker
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX versioned executable fallback")
-def test_system_executable_versioned_fallback(mocker: MockerFixture, tmp_path: Path) -> None:
+def test_system_executable_versioned_fallback(mocker: MockerFixture, tmp_path: Path) -> None:  # pragma: posix cover
     _venv_missing_base_no_candidates(mocker, tmp_path)
     versioned = tmp_path / "python3.12"
     versioned.touch()
@@ -381,7 +399,7 @@ def test_system_executable_versioned_fallback(mocker: MockerFixture, tmp_path: P
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX versioned executable fallback")
-def test_system_executable_pypy_fallback(mocker: MockerFixture, tmp_path: Path) -> None:
+def test_system_executable_pypy_fallback(mocker: MockerFixture, tmp_path: Path) -> None:  # pragma: posix cover
     _venv_missing_base_no_candidates(mocker, tmp_path)
     mocker.patch("platform.python_implementation", return_value="PyPy", autospec=True)
     mocker.patch.object(sys, "pypy_version_info", (7, 3, 11, "final", 0), create=True)
@@ -484,7 +502,7 @@ def test_tcl_tk_libs_skip_tk_profile(mocker: MockerFixture) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork, so it probes Tcl in process")
-def test_tcl_tk_libs_come_from_a_child(tmp_path: Path, mocker: MockerFixture) -> None:
+def test_tcl_tk_libs_come_from_a_child(tmp_path: Path, mocker: MockerFixture) -> None:  # pragma: posix cover
     # Tcl's fork handler would start a notifier thread in every later fork child of this process.
     (tmp_path / "tkinter.py").write_text(
         dedent(
@@ -524,7 +542,7 @@ def test_tcl_tk_libs_come_from_a_child(tmp_path: Path, mocker: MockerFixture) ->
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork, so it probes Tcl in process")
-def test_tcl_tk_libs_from_a_child_on_first_import(tmp_path: Path) -> None:
+def test_tcl_tk_libs_from_a_child_on_first_import(tmp_path: Path) -> None:  # pragma: posix cover
     # The cache seed runs at import, so it must not need a part of the module defined after it.
     code = "from python_discovery import PythonInfo; PythonInfo.current()"
     result = run(
@@ -566,7 +584,7 @@ def test_tcl_tk_libs_none_when_the_child_fails(
     mocker: MockerFixture,
     caplog: pytest.LogCaptureFixture,
     probe: list[tuple[RuntimeError, None]] | FileNotFoundError,
-) -> None:
+) -> None:  # pragma: posix cover
     mocker.patch("python_discovery._cached_py_info.run_subprocess", autospec=True, side_effect=probe)
     mocker.patch.dict(os.environ, {"TCL_LIBRARY": str(tmp_path)})
     caplog.set_level(logging.DEBUG, logger="python_discovery._py_info")

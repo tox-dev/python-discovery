@@ -95,7 +95,7 @@ def test_unknown_implementation_rejects_python_on_path(tmp_path: Path, session_c
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink names")
-def test_discovery_via_path_literal_symlink(tmp_path: Path) -> None:
+def test_discovery_via_path_literal_symlink(tmp_path: Path) -> None:  # pragma: posix cover
     link = tmp_path / "python_custom"
     link.symlink_to(sys.executable)
 
@@ -170,7 +170,7 @@ def test_mixed_case_generic_spec_finds_lowercase_executable(tmp_path: Path, sess
         pytest.param("[]", id="array"),
     ],
 )
-def test_discovery_skips_candidate_with_wrong_shape_json(tmp_path: Path, output: str) -> None:
+def test_discovery_skips_candidate_with_wrong_shape_json(tmp_path: Path, output: str) -> None:  # pragma: posix cover
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()
     second.mkdir()
@@ -762,7 +762,7 @@ def test_shim_python_version_file_not_utf8(
 @_POSIX_PERMISSIONS
 def test_shim_unreadable_python_version_file_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pyenv_probed: Callable[[], tuple[str, ...]]
-) -> None:
+) -> None:  # pragma: posix cover
     (tmp_path / ".python-version").write_text("2.7.18\n", encoding="utf-8")
     (unreadable := tmp_path / "child" / ".python-version").parent.mkdir()
     unreadable.write_text("3.12.0\n", encoding="utf-8")
@@ -805,7 +805,7 @@ def test_shim_unnameable_working_directory_without_pwd_reads_global_version(
 @_POSIX_PERMISSIONS
 def test_shim_unsearchable_directory_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pyenv_probed: Callable[[], tuple[str, ...]]
-) -> None:
+) -> None:  # pragma: posix cover
     (tmp_path / ".python-version").write_text("2.7.18\n", encoding="utf-8")
     (work := tmp_path / "locked" / "work").mkdir(parents=True)
     monkeypatch.chdir(work)
@@ -1270,7 +1270,6 @@ def test_lazy_path_dump_debug_with_dir(tmp_path: Path) -> None:
     assert "subdir" not in result
 
 
-@pytest.mark.skipif(IS_WIN, reason="POSIX test")
 def test_lazy_path_dump_debug_non_executable(tmp_path: Path) -> None:
     (tmp_path / "not_executable").touch(mode=0o644)
     result = repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1"}))
@@ -1279,9 +1278,8 @@ def test_lazy_path_dump_debug_non_executable(tmp_path: Path) -> None:
 
 def test_lazy_path_dump_debug_oserror(tmp_path: Path, mocker: MockerFixture) -> None:
     (tmp_path / "bad_file").touch()
-    mocker.patch("pathlib.Path.is_dir", side_effect=[False, False], autospec=True)
-    mocker.patch("pathlib.Path.stat", side_effect=OSError("permission denied"), autospec=True)
-    repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1"}))
+    mocker.patch.object(LazyPathDump, "_is_executable", side_effect=OSError("permission denied"), autospec=True)
+    assert "bad_file" in repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1"}))
 
 
 def test_active_versions_pyenv_version(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1429,7 +1427,7 @@ def test_read_python_version_file_empty_versions(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX FIFOs")
-def test_versions_in_file_skips_fifo(tmp_path: Path) -> None:
+def test_versions_in_file_skips_fifo(tmp_path: Path) -> None:  # pragma: posix cover
     # a writer that never closes makes an unfixed read wait forever, so the call runs in a thread with a deadline
     os.mkfifo(version_file := tmp_path / ".python-version")
     reader = os.open(version_file, os.O_RDONLY | os.O_NONBLOCK)

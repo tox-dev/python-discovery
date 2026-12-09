@@ -852,7 +852,6 @@ def test_satisfies_path_not_abs_basename_no_match() -> None:
     assert info.satisfies(spec, impl_must_match=False) is False
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="win32 tested separately")
 def test_satisfies_path_win32(mocker: MockerFixture) -> None:
     info = copy.deepcopy(_CURRENT)
     mocker.patch.object(sys, "platform", "win32")
@@ -1175,10 +1174,6 @@ _DISCOVERY_CURRENT: Final[PythonInfo] = PythonInfo.current()
 _DISCOVERY_THREADED: Final[str] = "t" if _DISCOVERY_CURRENT.free_threaded else ""
 
 
-def _fs_supports_symlink() -> bool:
-    return sys.platform != "win32"
-
-
 def test_discover_empty_folder(tmp_path: Path, session_cache: DiskCache) -> None:
     with pytest.raises(RuntimeError):
         _DISCOVERY_CURRENT.discover_exe(session_cache, prefix=str(tmp_path))
@@ -1201,7 +1196,7 @@ def _discover_base_folders() -> tuple[str, ...]:
 _BASE: Final[tuple[str, ...]] = _discover_base_folders()
 
 
-@pytest.mark.skipif(not _fs_supports_symlink(), reason="symlink is not supported")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX interpreter layout")
 @pytest.mark.parametrize("suffix", sorted({".exe", ""} & set(EXTENSIONS) if sys.platform == "win32" else [""]))
 @pytest.mark.parametrize("into", _BASE)
 @pytest.mark.parametrize(
@@ -1225,7 +1220,7 @@ def test_discover_ok(
     into: str,
     caplog: pytest.LogCaptureFixture,
     session_cache: DiskCache,
-) -> None:
+) -> None:  # pragma: posix cover
     caplog.set_level(logging.DEBUG)
     folder = tmp_path / into
     folder.mkdir(parents=True, exist_ok=True)
@@ -1247,7 +1242,7 @@ def test_discover_ok(
         _DISCOVERY_CURRENT.discover_exe(session_cache, inside_folder)
 
 
-@pytest.mark.skipif(not _fs_supports_symlink(), reason="symlink is not supported")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX interpreter layout")
 @pytest.mark.parametrize(
     ("prefix_end", "decoy"),
     [
@@ -1257,7 +1252,7 @@ def test_discover_ok(
 )
 def test_discover_exe_skips_sibling_of_prefix(
     tmp_path: Path, prefix_end: str, decoy: str, session_cache: DiskCache
-) -> None:
+) -> None:  # pragma: posix cover
     base = _link_python(tmp_path / "base" / "bin")
     _link_python(tmp_path / decoy)
     (tmp_path / "venv-3.11" / "bin").mkdir(parents=True)
@@ -1266,22 +1261,22 @@ def test_discover_exe_skips_sibling_of_prefix(
     assert info.discover_exe(session_cache, prefix=str(tmp_path / "base")).executable == str(base)
 
 
-def _link_python(folder: Path) -> Path:
+def _link_python(folder: Path) -> Path:  # pragma: posix cover
     folder.mkdir(parents=True)
     python = folder / "python"
     python.symlink_to(_DISCOVERY_CURRENT.executable)
     return python
 
 
-def _env_info(prefix: str, executable: str) -> PythonInfo:
+def _env_info(prefix: str, executable: str) -> PythonInfo:  # pragma: posix cover
     info = copy.deepcopy(_DISCOVERY_CURRENT)
     info.prefix = prefix
     info.executable = info.original_executable = executable
     return info
 
 
-@pytest.mark.skipif(not _fs_supports_symlink(), reason="symlink is not supported")
-def test_discover_exe_maps_root_prefix(tmp_path: Path, session_cache: DiskCache) -> None:
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX interpreter layout")
+def test_discover_exe_maps_root_prefix(tmp_path: Path, session_cache: DiskCache) -> None:  # pragma: posix cover
     exe = tmp_path / "env" / "bin" / "python"
     base = _link_python(tmp_path / "base" / exe.parent.relative_to(exe.anchor))
     info = _env_info(exe.anchor, str(exe))

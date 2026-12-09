@@ -133,14 +133,15 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
 
         # CPython accepts pythonX without checking its version when resolving a copied venv.
         if os.path.exists(base_executable):  # pragma: >=3.11 cover
-            major = self.version_info.major
-            ambiguous_names = {"python", "python{}".format(major)}
-            if self.implementation == "PyPy":
-                ambiguous_names.update({"pypy", "pypy3", "pypy{}".format(major)})
-            if os.path.basename(base_executable) in ambiguous_names:
-                versioned = self._try_posix_versioned_executable(base_executable)
-                if versioned is not None and not os.path.samefile(base_executable, versioned):
-                    base_executable = versioned
+            if self.os == "posix":  # pragma: posix cover
+                major = self.version_info.major
+                ambiguous_names = {"python", "python{}".format(major)}
+                if self.implementation == "PyPy":
+                    ambiguous_names.update({"pypy", "pypy3", "pypy{}".format(major)})
+                if os.path.basename(base_executable) in ambiguous_names:
+                    versioned = self._try_posix_versioned_executable(base_executable)
+                    if versioned is not None and not os.path.samefile(base_executable, versioned):
+                        base_executable = versioned
             return self._resolve_executable_symlink(base_executable)
 
         # Try fallback for POSIX virtual environments
@@ -154,29 +155,30 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
         # kept as-is. Like ``getpath``, resolution stops as soon as the stdlib landmark is reachable from the current
         # directory - an alias such as Debian's ``/usr/bin/python3`` is a usable home and stays untouched.
         result = os.path.abspath(path)
-        if self.os != "posix":  # pragma: win32 cover # CPython only does this where HAVE_READLINK
-            return result
-        if sysconfig.get_config_var("PYTHONFRAMEWORK"):  # macOS framework builds self-locate via dyld; e.g. Homebrew
-            return result  # resolving would pin the versioned Cellar path into the recorded home
-        real_path = os.path.realpath(result)
-        if not os.path.exists(real_path):  # symlink loop or broken symlink
-            return result
-        while os.path.islink(result):
-            if self._stdlib_landmark_exists(os.path.dirname(result)):
+        if self.os == "posix":  # pragma: posix cover
+            if sysconfig.get_config_var("PYTHONFRAMEWORK"):  # macOS framework builds self-locate via dyld
+                return result  # resolving would pin the versioned Cellar path into the recorded home
+            real_path = os.path.realpath(result)
+            if not os.path.exists(real_path):  # symlink loop or broken symlink
                 return result
-            link = os.readlink(result)
-            candidate = link if os.path.isabs(link) else os.path.normpath(os.path.join(os.path.dirname(result), link))
-            # normpath through a symlinked directory may point at a different file - stop resolving there
-            if not (os.path.exists(candidate) and os.path.samefile(real_path, candidate)):
-                return result
-            result = candidate
+            while os.path.islink(result):
+                if self._stdlib_landmark_exists(os.path.dirname(result)):
+                    return result
+                link = os.readlink(result)
+                candidate = (
+                    link if os.path.isabs(link) else os.path.normpath(os.path.join(os.path.dirname(result), link))
+                )
+                # normpath through a symlinked directory may point at a different file - stop resolving there
+                if not (os.path.exists(candidate) and os.path.samefile(real_path, candidate)):
+                    return result
+                result = candidate
         return result
 
     @staticmethod
-    def _stdlib_landmark_exists(dir_path):
+    def _stdlib_landmark_exists(dir_path):  # pragma: posix cover
         lib_name = os.path.basename(os.path.dirname(os.__file__))
         stdlibs = [os.path.join(dir_path, os.pardir, lib, lib_name) for lib in ("lib", "lib64")]
-        if not hasattr(os, "geteuid"):  # pragma: win32 cover
+        if not hasattr(os, "geteuid"):
             return any(os.path.exists(os.path.join(stdlib, "os.py")) for stdlib in stdlibs)
         # CPython loads the stdlib from a home recorded as dir_path, so a landmark another user planted in a shared
         # parent must not count; lstat, as a symlink owned by another user can be repointed later.
@@ -191,41 +193,35 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
 
     def _try_posix_versioned_executable(self, base_executable):
         major, minor = self.version_info.major, self.version_info.minor
-        if self.os != "posix" or (major, minor) < (3, 11):
-            return None
+        if self.os == "posix" and (major, minor) >= (3, 11):  # pragma: posix cover
+            base_dir = os.path.dirname(base_executable)
+            candidates = ["python{}.{}".format(major, minor)]
+            if self.implementation == "PyPy":
+                candidates.insert(0, "pypy{}.{}".format(major, minor))
 
-        base_dir = os.path.dirname(base_executable)
-        candidates = ["python{}.{}".format(major, minor)]
-        if self.implementation == "PyPy":
-            candidates.insert(0, "pypy{}.{}".format(major, minor))
-
-        for candidate in candidates:
-            full_path = os.path.join(base_dir, candidate)
-            if os.path.exists(full_path):
-                return full_path
-
+            for candidate in candidates:
+                full_path = os.path.join(base_dir, candidate)
+                if os.path.exists(full_path):
+                    return full_path
         return None
 
     def _try_posix_fallback_executable(self, base_executable):
         # Find a versioned Python binary as fallback for POSIX virtual environments.
         versioned = self._try_posix_versioned_executable(base_executable)
-        if versioned is not None:
+        if versioned is not None:  # pragma: posix cover
             return versioned
 
         major, minor = self.version_info.major, self.version_info.minor
-        if self.os != "posix" or (major, minor) < (3, 11):
-            return None
+        if self.os == "posix" and (major, minor) >= (3, 11):  # pragma: posix cover
+            base_dir = os.path.dirname(base_executable)
+            candidates = ["python{}".format(major)]
+            if self.implementation == "PyPy":
+                candidates.extend(["pypy", "pypy3", "pypy{}".format(major)])
 
-        base_dir = os.path.dirname(base_executable)
-        candidates = ["python{}".format(major)]
-        if self.implementation == "PyPy":
-            candidates.extend(["pypy", "pypy3", "pypy{}".format(major)])
-
-        for candidate in candidates:
-            full_path = os.path.join(base_dir, candidate)
-            if os.path.exists(full_path):
-                return full_path
-
+            for candidate in candidates:
+                full_path = os.path.join(base_dir, candidate)
+                if os.path.exists(full_path):
+                    return full_path
         return None
 
     def _init_schemes(self):
