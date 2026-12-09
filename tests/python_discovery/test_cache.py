@@ -188,9 +188,20 @@ def test_disk_cache_py_info(tmp_path: Path) -> None:
     assert isinstance(store, DiskContentStore)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows paths do not use surrogateescape")
-def test_disk_cache_non_utf8_interpreter_path(tmp_path: Path) -> None:  # pragma: posix cover
-    directory = tmp_path / fsdecode(b"interpreter-\xff")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable symlink")
+@pytest.mark.parametrize(
+    "directory_name",
+    [
+        pytest.param(b"interpreter-\xc3\xbf", id="utf8"),
+        pytest.param(
+            b"interpreter-\xff",
+            id="undecodable",
+            marks=pytest.mark.skipif(sys.platform == "darwin", reason="APFS requires UTF-8 filenames"),
+        ),
+    ],
+)
+def test_disk_cache_interpreter_path_encoding(tmp_path: Path, directory_name: bytes) -> None:  # pragma: posix cover
+    directory = tmp_path / fsdecode(directory_name)
     directory.mkdir()
     executable = directory / "python3"
     executable.symlink_to(sys.executable)

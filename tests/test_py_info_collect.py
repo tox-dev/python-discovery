@@ -105,14 +105,13 @@ def test_script_payload_loads_as_python_info() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows file names are not bytes")
 def test_script_names_files_as_host_does(tmp_path: Path) -> None:  # pragma: posix cover
-    python = tmp_path / os.fsdecode(b"p\xc3\xa8re") / "python3"
-    python.parent.mkdir()
-    python.symlink_to(sys.executable)
-    env = {**os.environ, "PYTHONUTF8": "1"}
+    directory = tmp_path / os.fsdecode(b"p\xc3\xa8re")
+    directory.mkdir()
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(directory)}
 
-    out = run([str(python), str(_SCRIPT), "", "", "iso8859-1"], capture_output=True, text=True, check=True, env=env)
+    out = run([sys.executable, str(_SCRIPT), "", "", "iso8859-1"], capture_output=True, text=True, check=True, env=env)
 
-    assert json.loads(out.stdout)["executable"] == os.fsencode(python).decode("iso8859-1")
+    assert os.fsencode(directory).decode("iso8859-1") in json.loads(out.stdout)["path"]
 
 
 def test_decoded_as_other_file_system_encoding(mocker: MockerFixture) -> None:

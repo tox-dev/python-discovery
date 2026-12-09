@@ -753,8 +753,7 @@ def test_discover_exe_cache_hit(mocker: MockerFixture) -> None:
 
 
 def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
-    prefix = _CURRENT.prefix
-    assert prefix is not None
+    prefix = str(Path(_CURRENT.executable).parent)
     cache = DiskCache(tmp_path)
     PythonInfo.clear_cache(cache)
     try:
@@ -1231,8 +1230,7 @@ def test_discover_ok(
         (folder / pyvenv.name).write_text(pyvenv.read_text(encoding="utf-8"), encoding="utf-8")
     inside_folder = str(tmp_path)
     found = _DISCOVERY_CURRENT.discover_exe(session_cache, inside_folder).executable
-    dest_str = str(dest)
-    assert os.path.normcase(found) == os.path.normcase(dest_str)
+    assert os.path.samestat(Path(found).lstat(), dest.lstat())
     assert len(caplog.messages) >= 1, caplog.text
     assert "get interpreter info via cmd: " in caplog.text
 

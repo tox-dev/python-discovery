@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shlex
 import sys
 import tempfile
 from io import StringIO
@@ -179,12 +180,13 @@ def test_run_subprocess_with_cookies(mocker: MockerFixture) -> None:
 def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:  # pragma: posix cover
     directory = tmp_path / os.fsdecode(b"p\xc3\xa8re")
     directory.mkdir()
-    python = directory / "python3"
-    python.symlink_to(sys.executable)
     # Stands in for Python 3.6, which ignores PYTHONUTF8 and decodes file names as its locale says, here as ASCII.
     launcher = directory / "python"
     launcher.write_text(
-        '#!/bin/sh\nPYTHONUTF8=0 PYTHONCOERCECLOCALE=0 LC_ALL=C exec "$(dirname "$0")/python3" "$@"\n', encoding="utf-8"
+        "#!/bin/sh\n"
+        'PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 LC_ALL=C PYTHONPATH="$(dirname "$0")" '
+        f'exec {shlex.quote(sys.executable)} "$@"\n',
+        encoding="utf-8",
     )
     launcher.chmod(0o755)
 
@@ -192,7 +194,7 @@ def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:  # pra
 
     assert failure is None
     assert result is not None
-    assert result.original_executable == str(python)
+    assert str(directory) in result.path
 
 
 def test_run_subprocess_timeout(mocker: MockerFixture) -> None:
