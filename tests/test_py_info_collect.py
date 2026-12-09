@@ -4,6 +4,7 @@ import ast
 import json
 import logging
 import os
+import shutil
 import stat
 import sys
 import sysconfig
@@ -286,31 +287,32 @@ def _old_style_virtualenv(mocker: MockerFixture, _tmp_path: Path) -> None:
     mocker.patch.object(sys, "real_prefix", "/some/real/prefix", create=True)
 
 
-def _venv_without_base_executable(mocker: MockerFixture, _tmp_path: Path) -> None:
-    _venv(mocker)
+def _venv_without_base_executable(mocker: MockerFixture, tmp_path: Path) -> None:
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", None, create=True)
 
 
-def _venv_base_executable_is_self(mocker: MockerFixture, _tmp_path: Path) -> None:
-    _venv(mocker)
+def _venv_base_executable_is_self(mocker: MockerFixture, tmp_path: Path) -> None:
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", sys.executable, create=True)
 
 
 def _venv_missing_base_before_311(mocker: MockerFixture, tmp_path: Path) -> None:
-    _venv(mocker)
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", str(tmp_path / "python"), create=True)
     mocker.patch.object(sys, "version_info", _VersionInfo(3, 9, 0, "final", 0))
 
 
 def _venv_missing_base_no_candidates(mocker: MockerFixture, tmp_path: Path) -> None:
-    _venv(mocker)
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", str(tmp_path / "python"), create=True)
     mocker.patch.object(sys, "version_info", _VersionInfo(3, 12, 0, "final", 0))
 
 
-def _venv(mocker: MockerFixture) -> None:
+def _venv(mocker: MockerFixture, base_prefix: Path) -> None:
     mocker.patch.object(sys, "real_prefix", None, create=True)
-    mocker.patch.object(sys, "base_prefix", "/different/prefix")
+    mocker.patch.object(sys, "base_prefix", str(base_prefix))
+    mocker.patch.object(sys, "base_exec_prefix", str(base_prefix))
 
 
 @pytest.mark.parametrize(
@@ -333,7 +335,7 @@ def test_system_executable_undetermined(
 def test_system_executable_from_existing_base(mocker: MockerFixture, tmp_path: Path) -> None:
     base = tmp_path / "python3.12"
     base.touch()
-    _venv(mocker)
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", str(base), create=True)
     assert PythonInfo().system_executable == str(base)
 
@@ -347,7 +349,7 @@ def test_system_executable_prefers_exact_version_for_distinct_file(mocker: Mocke
     versioned.touch()
     generic = bin_dir / "python3"
     generic.touch()
-    _venv(mocker)
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", str(generic), create=True)
     mocker.patch.object(sys, "version_info", _VersionInfo(3, 13, 0, "final", 0))
     assert PythonInfo().system_executable == str(versioned)
@@ -365,7 +367,7 @@ def test_system_executable_prefers_generic_alias_of_exact_version(mocker: Mocker
     landmark = tmp_path / "lib" / Path(os.__file__).parent.name / "os.py"
     landmark.parent.mkdir(parents=True)
     landmark.touch()
-    _venv(mocker)
+    _venv(mocker, tmp_path)
     mocker.patch.object(sys, "_base_executable", str(generic), create=True)
     mocker.patch.object(sys, "version_info", _VersionInfo(3, 13, 0, "final", 0))
     assert PythonInfo().system_executable == str(generic)
@@ -388,6 +390,56 @@ def test_system_executable_pypy_fallback(mocker: MockerFixture, tmp_path: Path) 
     pypy = tmp_path / "pypy3"
     pypy.touch()
     assert PythonInfo().system_executable == str(pypy)
+
+
+@pytest.mark.parametrize(
+    "base_name",
+    [
+        pytest.param("python3.12", id="existing-base"),
+        pytest.param(
+            "python",
+            id="versioned-fallback",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="POSIX versioned executable fallback"),
+        ),
+    ],
+)
+def test_system_executable_outside_base_install(mocker: MockerFixture, tmp_path: Path, base_name: str) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "python3.12").touch()
+    _venv(mocker, tmp_path / "install")
+    mocker.patch.object(sys, "_base_executable", str(checkout / base_name), create=True)
+    mocker.patch.object(sys, "version_info", _VersionInfo(3, 12, 0, "final", 0))
+    assert PythonInfo().system_executable is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory symlink")
+def test_system_executable_inside_symlinked_base_install(mocker: MockerFixture, tmp_path: Path) -> None:
+    base = tmp_path / "Cellar" / "bin" / "python3.12"
+    base.parent.mkdir(parents=True)
+    base.touch()
+    (tmp_path / "opt").symlink_to(tmp_path / "Cellar")
+    _venv(mocker, tmp_path / "opt")
+    mocker.patch.object(sys, "_base_executable", str(base), create=True)
+    assert PythonInfo().system_executable == str(base)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows venv launcher starts the home interpreter itself")
+def test_planted_base_executable_never_runs(tmp_path: Path) -> None:
+    marker = tmp_path / "marker"
+    planted = tmp_path / "home" / "python3"
+    planted.parent.mkdir()
+    planted.write_text(f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
+    planted.chmod(0o755)
+    (tmp_path / "pyvenv.cfg").write_text(f"home = {planted.parent}\n", encoding="utf-8")
+    interpreter = tmp_path / "python3"
+    shutil.copy(os.path.realpath(sys.executable), interpreter)
+    # A copied interpreter finds no standard library when its build prefix is missing, as with uv's builds.
+    stdlib = Path(sysconfig.get_path("stdlib"))
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(stdlib), str(stdlib / "lib-dynload")])}
+    with pytest.raises(RuntimeError, match="failed to detect"):
+        PythonInfo.from_exe(str(interpreter), env=env)
+    assert not marker.exists()
 
 
 def test_tcl_tk_libs_none_without_env(monkeypatch: pytest.MonkeyPatch) -> None:

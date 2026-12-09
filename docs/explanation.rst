@@ -226,13 +226,14 @@ Resolving a virtual environment to its base
 A :class:`~python_discovery.PythonInfo` reaches you in one of two states, and the difference shows up in a single
 field.
 
-Collection fills in :attr:`~python_discovery.PythonInfo.system_executable` by inspection alone, which works whenever
-the interpreter is not in a virtual environment or names its base outright. When inspection comes up short the field
-holds ``None``, and :meth:`~python_discovery.PythonInfo.resolve_to_system` walks the prefix chain a layer at a time,
-interrogating each prefix until it reaches a real install. Every discovery entry point runs that walk, so an
-interpreter you got from :func:`~python_discovery.get_interpreter`,
-:func:`~python_discovery.iter_interpreters` or :meth:`~python_discovery.PythonInfo.from_exe` is resolved before you
-see it.
+Collection fills in :attr:`~python_discovery.PythonInfo.system_executable` by inspection alone, which works whenever the
+interpreter is not in a virtual environment or names a base that lies inside its base install. A base named elsewhere
+comes from a ``pyvenv.cfg`` that whoever can add files beside the interpreter may have written, so collection never
+trusts it. When inspection comes up short the field holds ``None``, and
+:meth:`~python_discovery.PythonInfo.resolve_to_system` walks the prefix chain a layer at a time, interrogating each
+prefix until it reaches a real install. Every discovery entry point runs that walk, so an interpreter you got from
+:func:`~python_discovery.get_interpreter`, :func:`~python_discovery.iter_interpreters` or
+:meth:`~python_discovery.PythonInfo.from_exe` is resolved before you see it.
 
 .. mermaid::
 

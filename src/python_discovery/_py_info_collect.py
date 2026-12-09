@@ -141,10 +141,10 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
                 versioned = self._try_posix_versioned_executable(base_executable)
                 if versioned is not None and not os.path.samefile(base_executable, versioned):
                     base_executable = versioned
-            return self._resolve_executable_symlink(base_executable)
+            return self._inside_base_install(self._resolve_executable_symlink(base_executable))
 
         # Try fallback for POSIX virtual environments
-        return self._try_posix_fallback_executable(base_executable)  # pragma: >=3.11 cover
+        return self._inside_base_install(self._try_posix_fallback_executable(base_executable))  # pragma: >=3.11 cover
 
     def _resolve_executable_symlink(self, path):
         # Resolve symlinks of the executable itself, but never of its parent directories.
@@ -205,6 +205,18 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
                 return full_path
 
         return None
+
+    def _inside_base_install(self, path):
+        # The base executable comes from a pyvenv.cfg beside the interpreter, which whoever can add files there writes,
+        # so trust it only inside the install the interpreter loaded its standard library from. A prefix match instead
+        # of os.path.commonpath keeps this script parsing on Python 2.7.
+        if path is None:
+            return None
+        roots = tuple(
+            os.path.join(os.path.normcase(os.path.realpath(prefix)), "")
+            for prefix in (self.base_exec_prefix, self.base_prefix)
+        )
+        return path if os.path.normcase(os.path.realpath(path)).startswith(roots) else None
 
     def _try_posix_fallback_executable(self, base_executable):
         # Find a versioned Python binary as fallback for POSIX virtual environments.
