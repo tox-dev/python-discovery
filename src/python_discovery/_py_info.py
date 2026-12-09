@@ -517,7 +517,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
             return True
         basename = os.path.basename(self.executable)
         spec_path = spec.path
-        if sys.platform == "win32":
+        if sys.platform == "win32":  # pragma: win32 cover
             basename, suffix = os.path.splitext(basename)
             spec_path = spec_path[: -len(suffix)] if suffix and spec_path.endswith(suffix) else spec_path
         return basename == spec_path

@@ -145,15 +145,18 @@ def no_framework(mocker: MockerFixture) -> None:  # pragma: posix cover
 
 
 @pytest.fixture
-def not_a_venv(mocker: MockerFixture) -> None:  # pragma: posix cover
+def not_a_venv(mocker: MockerFixture) -> None:
     mocker.patch.object(sys, "real_prefix", None, create=True)
     mocker.patch.object(sys, "base_prefix", sys.prefix)
 
 
-def _layout_regular_file(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
+@pytest.mark.usefixtures("not_a_venv")
+def test_system_executable_from_regular_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     exe = tmp_path / "python"
     exe.touch()
-    return exe, exe
+    monkeypatch.setattr(sys, "executable", str(exe))
+
+    assert PythonInfo().system_executable == str(exe)
 
 
 def _layout_broken_symlink(tmp_path: Path) -> tuple[Path, Path]:  # pragma: posix cover
@@ -221,7 +224,6 @@ def _layout_stdlib_landmark(tmp_path: Path) -> tuple[Path, Path]:  # pragma: pos
 @pytest.mark.parametrize(
     "layout",
     [
-        pytest.param(_layout_regular_file, id="regular-file"),
         pytest.param(_layout_broken_symlink, id="broken-symlink"),
         pytest.param(_layout_absolute_symlink, id="absolute-symlink"),
         pytest.param(_layout_relative_chain, id="relative-chain"),

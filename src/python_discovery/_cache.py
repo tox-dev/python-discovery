@@ -103,7 +103,7 @@ class DiskCache:
         :param path: absolute path to a Python executable.
         :returns: the content store for *path*.
         """
-        if not self._trusted_folder():
+        if not self._trusted_folder():  # pragma: posix cover
             return NoOpContentStore()
         return DiskContentStore(self._py_info_dir, sha256(fsencode(path)).hexdigest())
 

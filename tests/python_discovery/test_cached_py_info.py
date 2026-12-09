@@ -9,6 +9,7 @@ from io import StringIO
 from os import read
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired, check_call, list2cmdline
+from threading import Event, Thread
 from threading import enumerate as active_threads
 from time import monotonic
 from typing import TYPE_CHECKING, Final
@@ -275,6 +276,24 @@ def test_collect_query_output_timeout_reaps_readers() -> None:
     assert _collect_query_output(process, 0.1) == ("", "timed out", -1)
     assert monotonic() - started < 2.5
     assert not set(active_threads()) - before
+
+
+def test_collect_query_output_timeout_before_reading(mocker: MockerFixture) -> None:
+    process = Popen([sys.executable, "-c", ""], stdin=DEVNULL, stdout=PIPE, stderr=PIPE, text=True)
+    process.wait(timeout=5)
+    release = Event()
+    run = Thread.run
+
+    def delayed_run(reader: Thread) -> None:
+        release.wait(timeout=5)
+        run(reader)
+
+    mocker.patch.object(Thread, "run", side_effect=delayed_run, autospec=True)
+    mocker.patch.object(process, "kill", side_effect=release.set, autospec=True)
+    read_pipe = mocker.patch("python_discovery._cached_py_info.os.read", side_effect=read, autospec=True)
+
+    assert _collect_query_output(process, 0.01) == ("", "timed out", -1)
+    read_pipe.assert_not_called()
 
 
 def test_collect_query_output_timeout_after_eof(mocker: MockerFixture) -> None:

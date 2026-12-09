@@ -343,6 +343,16 @@ def test_disk_content_store_does_not_follow_entry_link(tmp_path: Path) -> None: 
     assert store.read() is None
 
 
+def test_disk_content_store_discards_device_entry(tmp_path: Path, mocker: MockerFixture) -> None:
+    store = DiskContentStore(tmp_path, "entry")
+    store.write({"key": "value"})
+    status = list((tmp_path / "entry.json").stat())
+    status[stat.ST_MODE] = stat.S_IFCHR
+    mocker.patch.object(os, "fstat", return_value=os.stat_result(status), autospec=True)
+
+    assert (store.read(), store.exists()) == (None, False)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX FIFOs")
 def test_disk_content_store_skips_fifo(tmp_path: Path) -> None:  # pragma: posix cover
     os.mkfifo(tmp_path / "entry.json")

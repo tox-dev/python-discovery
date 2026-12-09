@@ -347,7 +347,7 @@ def _collect_query_output(process: Popen[str], timeout: float | None) -> _QueryO
         for reader in readers:
             if sys.platform == "win32":  # pragma: win32 cover
                 stop_query_reader(reader)
-            else:
+            else:  # pragma: win32 no cover
                 reader.join()
         return _QueryOutput("", "timed out", -1)
     if state.read_errors:

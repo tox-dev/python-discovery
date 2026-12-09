@@ -1426,6 +1426,24 @@ def test_read_python_version_file_empty_versions(tmp_path: Path) -> None:
     assert result is None
 
 
+def test_read_python_version_file_skips_unreadable_file(tmp_path: Path, mocker: MockerFixture) -> None:
+    version_file = tmp_path / ".python-version"
+    version_file.write_text("3.12\n", encoding="utf-8")
+    mocker.patch.object(os, "open", side_effect=PermissionError, autospec=True)
+
+    assert _read_python_version_file(str(version_file), search_parents=False) is None
+
+
+def test_read_python_version_file_skips_device(tmp_path: Path, mocker: MockerFixture) -> None:
+    version_file = tmp_path / ".python-version"
+    version_file.write_text("3.12\n", encoding="utf-8")
+    status = list(version_file.stat())
+    status[stat.ST_MODE] = stat.S_IFCHR
+    mocker.patch.object(os, "fstat", return_value=os.stat_result(status), autospec=True)
+
+    assert _read_python_version_file(str(version_file), search_parents=False) is None
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX FIFOs")
 def test_versions_in_file_skips_fifo(tmp_path: Path) -> None:  # pragma: posix cover
     # a writer that never closes makes an unfixed read wait forever, so the call runs in a thread with a deadline
