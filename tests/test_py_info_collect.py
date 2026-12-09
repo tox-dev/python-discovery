@@ -523,6 +523,21 @@ def test_tcl_tk_libs_come_from_a_child(tmp_path: Path, mocker: MockerFixture) ->
     assert (info.tcl_lib, info.tk_lib, "_tkinter" in sys.modules) == (library, str(tk_library), False)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork, so it probes Tcl in process")
+def test_tcl_tk_libs_from_a_child_on_first_import(tmp_path: Path) -> None:
+    # The cache seed runs at import, so it must not need a part of the module defined after it.
+    code = "from python_discovery import PythonInfo; PythonInfo.current()"
+    result = run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "TCL_LIBRARY": str(tmp_path)},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+    assert (result.returncode, result.stderr) == (0, "")
+
+
 def test_tcl_tk_libs_probed_in_process_on_windows(
     tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
