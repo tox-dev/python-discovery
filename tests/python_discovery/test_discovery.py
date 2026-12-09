@@ -111,7 +111,11 @@ def test_discovery_via_windows_path_literal_symlink(tmp_path: Path) -> None:  # 
     link.symlink_to(Path(sys.base_prefix) / "python.exe")
 
     # CPython 3.9 and 3.10 look for the standard library beside the symlink.
-    env = {"PATH": str(tmp_path), "PYTHONHOME": sys.base_prefix, "SYSTEMROOT": os.environ["SYSTEMROOT"]}
+    env = {
+        "PATH": f"{tmp_path};{sys.base_prefix}",
+        "PYTHONHOME": sys.base_prefix,
+        "SYSTEMROOT": os.environ["SYSTEMROOT"],
+    }
     interpreter = get_interpreter("python_custom", [], env=env)
 
     assert interpreter is not None
