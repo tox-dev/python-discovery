@@ -8,17 +8,17 @@ import sys
 from time import monotonic
 from typing import TYPE_CHECKING, Final
 
-if sys.platform == "win32":
+if sys.platform == "win32":  # pragma: win32 cover
     from ctypes import WinDLL, WinError, get_last_error, wintypes
 
 if TYPE_CHECKING:
     from threading import Thread
 
 
-def stop_query_reader(reader: Thread) -> None:
+def stop_query_reader(reader: Thread) -> None:  # pragma: win32 cover
     deadline = monotonic() + 1
     while reader.is_alive() and monotonic() < deadline:
-        if (thread_id := reader.native_id) is not None:
+        if (thread_id := reader.native_id) is not None:  # pragma: no branch  # Thread.start() waits for the native ID.
             try:
                 _cancel_synchronous_io(thread_id)
             except OSError:
@@ -30,7 +30,7 @@ def stop_query_reader(reader: Thread) -> None:
         raise TimeoutError(msg)
 
 
-def _cancel_synchronous_io(thread_id: int) -> None:
+def _cancel_synchronous_io(thread_id: int) -> None:  # pragma: win32 cover
     error_not_found: Final[int] = 1168
     kernel = WinDLL("kernel32", use_last_error=True)
     open_thread = kernel.OpenThread

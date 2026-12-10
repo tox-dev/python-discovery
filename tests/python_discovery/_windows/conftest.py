@@ -14,45 +14,41 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
-    from pytest_mock import MockerFixture, MockType
+    from pytest_mock import MockerFixture
     from typing_extensions import Self
 
-    from python_discovery import PyInfoCache, PythonSpec
+    from python_discovery import PyInfoCache, PythonInfo
 
 
 @pytest.fixture
 def _mock_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    winreg = _create_winreg_mock() if sys.platform != "win32" else importlib.import_module("winreg")
+    if sys.platform == "win32":  # pragma: win32 cover
+        winreg = importlib.import_module("winreg")
+    else:  # pragma: win32 no cover
+        winreg = _create_winreg_mock()
     monkeypatch.setitem(sys.modules, "winreg", winreg)
 
     values = runpy.run_path(str(Path(__file__).parent / "winreg_mock_values.py"), init_globals={"winreg": winreg})
     enum_collect: dict[int, list[str | OSError]] = values["_ENUM_COLLECT"]
-    value_collect: dict[int, dict[str, tuple[str, int] | OSError]] = values["_VALUE_COLLECT"]
-    key_open: dict[int, dict[str, int]] = values["_KEY_OPEN"]
+    value_collect: dict[int, dict[str | None, tuple[str | int, int] | OSError]] = values["_VALUE_COLLECT"]
+    key_open: dict[int, dict[str, int | OSError]] = values["_KEY_OPEN"]
     hive_open: dict[tuple[int, str, int, int], int | OSError] = values["_HIVE_OPEN"]
 
-    def _enum_key(key: _Key | int, at: int) -> str:
-        result = enum_collect[_key_value(key)][at]
+    def _enum_key(key: _Key, at: int) -> str:
+        result = enum_collect[key.value][at]
         if isinstance(result, OSError):
             raise result
         return result
 
     @contextmanager
-    def _open_key_ex(*args: object) -> Generator[_Key | int | OSError]:
-        if len(args) == 2:
-            key, value = args
-            result = _Key(key_open[_key_value(key)][value])
-        elif len(args) == 4:
-            result = hive_open[args]
-        else:
-            raise RuntimeError
-        value = result.value if isinstance(result, _Key) else result
-        if isinstance(value, OSError):
-            raise value
-        yield result
+    def _open_key_ex(key: _Key | int, sub_key: str, reserved: int = 0, access: int = 0) -> Generator[_Key]:
+        result = key_open[key.value][sub_key] if isinstance(key, _Key) else hive_open[key, sub_key, reserved, access]
+        if isinstance(result, OSError):
+            raise result
+        yield _Key(result)
 
-    def _query_value_ex(key: _Key | int, value_name: str) -> tuple[str, int]:
-        result = value_collect[_key_value(key)][value_name]
+    def _query_value_ex(key: _Key, value_name: str | None) -> tuple[str | int, int]:
+        result = value_collect[key.value][value_name]
         if isinstance(result, OSError):
             raise result
         return result
@@ -71,8 +67,7 @@ def _mock_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # _pep514 binds winreg at import, so every test must patch the same fake module.
 @cache
-def _create_winreg_mock() -> ModuleType:
-    # Create a mock winreg module that works on all platforms.
+def _create_winreg_mock() -> ModuleType:  # pragma: win32 no cover
     winreg = ModuleType("winreg")
     winreg.HKEY_CURRENT_USER = 0x80000001  # ty: ignore[unresolved-attribute] Windows-only
     winreg.HKEY_LOCAL_MACHINE = 0x80000002  # ty: ignore[unresolved-attribute] Windows-only
@@ -84,10 +79,6 @@ def _create_winreg_mock() -> ModuleType:
     winreg.QueryValueEx = None  # ty: ignore[unresolved-attribute] Windows-only
     winreg.OpenKeyEx = None  # ty: ignore[unresolved-attribute] Windows-only
     return winreg
-
-
-def _key_value(key: _Key | int) -> int:
-    return key.value if isinstance(key, _Key) else key
 
 
 class _Key:
@@ -107,58 +98,42 @@ class _Key:
 def _mock_interpreter_query(mocker: MockerFixture) -> None:
     from python_discovery import PythonInfo
 
-    python_core_path = "C:\\Users\\user\\AppData\\Local\\Programs\\Python"
-    interpreters = [
-        ("ContinuumAnalytics", 3, 10, 32, False, "C:\\Users\\user\\Miniconda3\\python.exe"),
-        ("ContinuumAnalytics", 3, 10, 64, False, "C:\\Users\\user\\Miniconda3-64\\python.exe"),
-        ("PythonCore", 3, 9, 64, False, f"{python_core_path}\\Python36\\python.exe"),
-        ("PythonCore", 3, 9, 64, False, f"{python_core_path}\\Python36\\python.exe"),
-        ("PythonCore", 3, 5, 64, False, f"{python_core_path}\\Python35\\python.exe"),
-        ("PythonCore", 3, 9, 64, False, f"{python_core_path}\\Python36\\python.exe"),
-        ("PythonCore", 3, 7, 32, False, f"{python_core_path}\\Python37-32\\python.exe"),
-        ("PythonCore", 3, 12, 64, False, f"{python_core_path}\\Python312\\python.exe"),
-        ("PythonCore", 3, 13, 64, True, f"{python_core_path}\\Python313\\python3.13t.exe"),
-        ("PythonCore", 2, 7, 64, False, "C:\\Python27\\python.exe"),
-        ("PythonCore", 3, 4, 64, False, "C:\\Python34\\python.exe"),
-        ("CompanyA", 3, 6, 64, False, "Z:\\CompanyA\\Python\\3.6\\python.exe"),
-    ]
-    entries = {
-        exe: _mock_pyinfo(mocker, major, minor, arch, exe, threaded)
-        for _, major, minor, arch, threaded, exe in interpreters
+    python_core_path = r"C:\Users\user\AppData\Local\Programs\Python"
+    interpreters = {
+        r"C:\Users\user\Miniconda3\python.exe": (3, 10, 32, False),
+        r"C:\Users\user\Miniconda3-64\python.exe": (3, 10, 64, False),
+        rf"{python_core_path}\Python39\python.exe": (3, 9, 64, False),
+        rf"{python_core_path}\Python38\python.exe": (3, 8, 64, False),
+        rf"{python_core_path}\Python310-32\python.exe": (3, 10, 32, False),
+        rf"{python_core_path}\Python312\python.exe": (3, 12, 64, False),
+        rf"{python_core_path}\Python313\python3.13t.exe": (3, 13, 64, True),
+        r"C:\Python27\python.exe": (2, 7, 64, False),
+        r"Z:\CompanyA\Python\3.6\python.exe": (3, 6, 64, False),
     }
+    entries: dict[str, PythonInfo | None] = {
+        exe: _make_pyinfo(exe, major, minor, arch, threaded)
+        for exe, (major, minor, arch, threaded) in interpreters.items()
+    }
+    entries[r"C:\Python37\python.exe"] = None
 
     def query(
         exe: str,
         _cache: PyInfoCache | None,
         **_kwargs: str | bool | Mapping[str, str] | None,
-    ) -> MockType:
+    ) -> PythonInfo | None:
         return entries[exe]
 
     mocker.patch.object(PythonInfo, "_from_exe_with_args", autospec=True, side_effect=query)
 
 
-def _mock_pyinfo(mocker: MockerFixture, major: int, minor: int, arch: int, exe: str, threaded: bool) -> MockType:
+def _make_pyinfo(exe: str, major: int, minor: int, arch: int, threaded: bool) -> PythonInfo:
     from python_discovery import PythonInfo
+    from python_discovery._py_info import VersionInfo
 
-    info = mocker.create_autospec(PythonInfo, instance=True, base_prefix=str(Path(exe).parent))
-    info.executable = info.original_executable = info.system_executable = exe
+    info = PythonInfo()
+    info.executable = exe
     info.implementation = "CPython"
+    info.version_info = VersionInfo(major, minor, 0, "final", 0)
     info.architecture = arch
     info.free_threaded = threaded
-    info.sysconfig_platform = "win-amd64" if arch == 64 else "win32"
-    info.machine = "x86_64" if arch == 64 else "x86"
-    info.resolve_to_system.return_value = info
-
-    def satisfies(spec: PythonSpec, **_kwargs: object) -> bool:
-        if spec.implementation is not None and spec.implementation.lower() != "cpython":
-            return False
-        if spec.architecture is not None and spec.architecture != arch:
-            return False
-        if spec.free_threaded is not None and spec.free_threaded != threaded:
-            return False
-        if spec.major is not None and spec.major != major:
-            return False
-        return not (spec.minor is not None and spec.minor != minor)
-
-    info.satisfies = satisfies
     return info

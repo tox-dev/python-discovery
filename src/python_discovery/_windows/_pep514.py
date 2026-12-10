@@ -122,6 +122,7 @@ def _process_company(
 # ruff:ignore[any-type] winreg handles have no portable type
 def _process_tag(hive_name: str, company: str, company_key: Any, tag: str, default_arch: int) -> _RegistrySpec | None:
     with winreg.OpenKeyEx(company_key, tag) as tag_key:  # ty: ignore[unresolved-attribute] Windows-only
+        version = None
         for candidate, key_path in [
             (_get_value(tag_key, "SysVersion"), f"{hive_name}/{company}/{tag}/SysVersion"),
             (tag, f"{hive_name}/{company}/{tag}"),
@@ -134,7 +135,7 @@ def _process_tag(hive_name: str, company: str, company_key: Any, tag: str, defau
                 _msg(key_path, sys_version)
             else:
                 break
-        else:
+        if version is None:
             return None
         arch = default_arch
         if (arch_str := _get_value(tag_key, "SysArchitecture")) is not None:

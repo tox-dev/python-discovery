@@ -347,7 +347,7 @@ def _collect_query_output(process: Popen[str], timeout: float | None) -> _QueryO
         for reader in readers:
             if sys.platform == "win32":  # pragma: win32 cover
                 stop_query_reader(reader)
-            else:
+            else:  # pragma: win32 no cover
                 reader.join()
         return _QueryOutput("", "timed out", -1)
     if state.read_errors:
@@ -372,13 +372,14 @@ def _drain_query_stream(state: _QueryReadState, stream: IO[str], chunks: list[st
     with stream:
         while not state.stop.is_set():
             try:
-                if sys.platform != "win32" and not select([stream], [], [], 0.05)[0]:  # pragma: win32 cover
+                if sys.platform != "win32" and not select([stream], [], [], 0.05)[0]:  # pragma: win32 no cover
                     continue
                 data = os.read(stream.fileno(), DEFAULT_BUFFER_SIZE)
             except OSError as error:
-                if not state.stop.is_set():  # pragma: win32 cover  # canceled ReadFile raises on Windows
-                    state.read_errors.append(error)
-                    failed = True
+                if state.stop.is_set():  # pragma: win32 cover  # CancelSynchronousIo interrupts the read.
+                    break
+                state.read_errors.append(error)
+                failed = True
                 break
             if chunk := decoder.decode(data, final=not data):
                 chunks.append(chunk[: _MAX_QUERY_OUTPUT + 1 - size])

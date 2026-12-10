@@ -239,14 +239,6 @@ paths.source = [
   "*\\src",
 ]
 report.fail_under = 100
-report.omit = [
-  "src/python_discovery/_windows/_cancel_io.py",
-  "src/python_discovery/_windows/_pep514.py",
-  "src/python_discovery/_windows/_propose.py",
-  "tests/python_discovery/_windows/conftest.py",
-  "tests/python_discovery/_windows/test_pep514.py",
-  "tests/python_discovery/_windows/winreg_mock_values.py",
-]
 report.partial_branches = [
   "assert any\\(",
 ]

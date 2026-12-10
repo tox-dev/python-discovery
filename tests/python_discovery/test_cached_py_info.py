@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shlex
 import sys
 import tempfile
 from io import StringIO
 from os import read
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired, check_call, list2cmdline
+from threading import Event, Thread
 from threading import enumerate as active_threads
 from time import monotonic
 from typing import TYPE_CHECKING, Final
@@ -18,6 +20,7 @@ import pytest
 from python_discovery import ContentStore, DiskCache, PythonInfo
 from python_discovery._cached_py_info import (
     _MAX_QUERY_OUTPUT,
+    _PY_INFO_SCRIPT,
     LogCmd,
     _collect_query_output,
     _get_from_cache,
@@ -30,6 +33,7 @@ from python_discovery._cached_py_info import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from typing import IO
 
     from pytest_mock import MockerFixture, MockType
@@ -173,15 +177,16 @@ def test_run_subprocess_with_cookies(mocker: MockerFixture) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell launcher, and Windows file names are not bytes")
-def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:
+def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:  # pragma: posix cover
     directory = tmp_path / os.fsdecode(b"p\xc3\xa8re")
     directory.mkdir()
-    python = directory / "python3"
-    python.symlink_to(sys.executable)
     # Stands in for Python 3.6, which ignores PYTHONUTF8 and decodes file names as its locale says, here as ASCII.
     launcher = directory / "python"
     launcher.write_text(
-        '#!/bin/sh\nPYTHONUTF8=0 PYTHONCOERCECLOCALE=0 LC_ALL=C exec "$(dirname "$0")/python3" "$@"\n', encoding="utf-8"
+        "#!/bin/sh\n"
+        'PYTHONUTF8=0 PYTHONCOERCECLOCALE=0 LC_ALL=C PYTHONPATH="$(dirname "$0")" '
+        f'exec {shlex.quote(sys.executable)} "$@"\n',
+        encoding="utf-8",
     )
     launcher.chmod(0o755)
 
@@ -189,7 +194,7 @@ def test_run_subprocess_names_files_as_host_does(tmp_path: Path) -> None:
 
     assert failure is None
     assert result is not None
-    assert result.original_executable == str(python)
+    assert str(directory) in result.path
 
 
 def test_run_subprocess_timeout(mocker: MockerFixture) -> None:
@@ -214,17 +219,11 @@ def test_run_subprocess_nonzero_exit(mocker: MockerFixture) -> None:
     assert result is None
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable script")
 @pytest.mark.parametrize("stream", [pytest.param("stdout", id="stdout"), pytest.param("stderr", id="stderr")])
-def test_run_subprocess_rejects_large_output(tmp_path: Path, stream: str) -> None:
-    exe = tmp_path / "python"
-    exe.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.{stream}.write('x' * {_MAX_QUERY_OUTPUT + 1})\n",
-        encoding="utf-8",
-    )
-    exe.chmod(0o755)
+def test_run_subprocess_rejects_large_output(probe: Path, stream: str) -> None:
+    probe.write_text(f"import sys\nsys.{stream}.write('x' * {_MAX_QUERY_OUTPUT + 1})\n", encoding="utf-8")
 
-    failure, result = run_subprocess(PythonInfo, str(exe), dict(os.environ))
+    failure, result = run_subprocess(PythonInfo, sys.executable, dict(os.environ))
     assert result is None
     assert failure is not None
     assert "produced more than" in str(failure)
@@ -263,13 +262,15 @@ def test_collect_query_output_timeout(code: str) -> None:
     assert _collect_query_output(process, 0.1) == ("", "timed out", -1)
 
 
+_INHERIT_QUERY_PIPES: Final[str] = (
+    "import subprocess, sys\n"
+    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3)'], "
+    "stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)\n"
+)
+
+
 def test_collect_query_output_timeout_reaps_readers() -> None:
-    code = (
-        "import subprocess, sys\n"
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'], "
-        "stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)\n"
-    )
-    process = Popen([sys.executable, "-c", code], stdin=DEVNULL, stdout=PIPE, stderr=PIPE, text=True)
+    process = Popen([sys.executable, "-c", _INHERIT_QUERY_PIPES], stdin=DEVNULL, stdout=PIPE, stderr=PIPE, text=True)
     process.wait(timeout=5)
     before = set(active_threads())
     started = monotonic()
@@ -277,6 +278,24 @@ def test_collect_query_output_timeout_reaps_readers() -> None:
     assert _collect_query_output(process, 0.1) == ("", "timed out", -1)
     assert monotonic() - started < 2.5
     assert not set(active_threads()) - before
+
+
+def test_collect_query_output_timeout_before_reading(mocker: MockerFixture) -> None:
+    process = Popen([sys.executable, "-c", ""], stdin=DEVNULL, stdout=PIPE, stderr=PIPE, text=True)
+    process.wait(timeout=5)
+    release = Event()
+    run = Thread.run
+
+    def delayed_run(reader: Thread) -> None:
+        release.wait(timeout=5)
+        run(reader)
+
+    mocker.patch.object(Thread, "run", side_effect=delayed_run, autospec=True)
+    mocker.patch.object(process, "kill", side_effect=release.set, autospec=True)
+    read_pipe = mocker.patch("python_discovery._cached_py_info.os.read", side_effect=read, autospec=True)
+
+    assert _collect_query_output(process, 0.01) == ("", "timed out", -1)
+    read_pipe.assert_not_called()
 
 
 def test_collect_query_output_timeout_after_eof(mocker: MockerFixture) -> None:
@@ -434,77 +453,87 @@ def test_get_via_file_cache_py_info_none(tmp_path: Path, mocker: MockerFixture) 
     assert isinstance(result, RuntimeError)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
-def test_from_exe_too_old_python_warns(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_from_exe_too_old_python_warns(probe: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
-    exe = _write_fake_python(tmp_path, stderr="unsupported Python version 3.5.10")
-    assert PythonInfo.from_exe(str(exe), raise_on_error=False, ignore_cache=True) is None
+    _write_failing_probe(probe, stderr="unsupported Python version 3.5.10")
+    assert PythonInfo.from_exe(sys.executable, raise_on_error=False, ignore_cache=True) is None
     record = next(iter(caplog.records))
-    assert record.levelno == logging.WARNING
-    assert record.getMessage() == f"{exe} is Python 3.5.10, older than the minimum 3.6 python-discovery can query"
+    assert (record.levelno, record.getMessage()) == (
+        logging.WARNING,
+        f"{sys.executable} is Python 3.5.10, older than the minimum 3.6 python-discovery can query",
+    )
 
 
-def _write_fake_python(tmp_path: Path, stderr: str, code: int = 79) -> Path:
-    # A stand-in interpreter: logs every invocation, then fails interrogation with the given stderr and exit code.
-    exe = tmp_path / "python"
-    exe.write_text(f'#!/bin/sh\necho "$@" >> "$0.log"\necho "{stderr}" >&2\nexit {code}\n')
-    exe.chmod(0o755)
-    return exe
+def _write_failing_probe(probe: Path, stderr: str, code: int = 79) -> None:
+    probe.write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        f"with Path({str(probe.with_suffix('.log'))!r}).open('a', encoding='utf-8') as log:\n"
+        "    print(sys.argv, file=log)\n"
+        f"print({stderr!r}, file=sys.stderr)\n"
+        f"sys.exit({code})\n",
+        encoding="utf-8",
+    )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
-def test_from_exe_too_old_python_skips_retry(tmp_path: Path) -> None:
-    exe = _write_fake_python(tmp_path, stderr="unsupported Python version 3.5.10")
-    PythonInfo.from_exe(str(exe), raise_on_error=False, ignore_cache=True)
-    assert len(_interrogations(exe)) == 1
+@pytest.fixture
+def probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> Iterator[Path]:
+    script = tmp_path / "probe.py"
+    monkeypatch.setattr("python_discovery._cached_py_info._PY_INFO_SCRIPT", script)
+    mocker.patch.dict("python_discovery._cached_py_info._CACHE", clear=True)
+    _script_hash.cache_clear()
+    try:
+        yield script
+    finally:
+        _script_hash.cache_clear()
 
 
-def _interrogations(exe: Path) -> list[str]:
-    return Path(f"{exe}.log").read_text(encoding="utf-8").splitlines()
+def test_from_exe_too_old_python_skips_retry(probe: Path) -> None:
+    _write_failing_probe(probe, stderr="unsupported Python version 3.5.10")
+    assert PythonInfo.from_exe(sys.executable, raise_on_error=False, ignore_cache=True) is None
+    assert len(_interrogations(probe)) == 1
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
-def test_from_exe_too_old_python_raises_by_default(tmp_path: Path) -> None:
-    exe = _write_fake_python(tmp_path, stderr="unsupported Python version 3.5.10")
+def _interrogations(probe: Path) -> list[str]:
+    return probe.with_suffix(".log").read_text(encoding="utf-8").splitlines()
+
+
+def test_from_exe_too_old_python_raises_by_default(probe: Path) -> None:
+    _write_failing_probe(probe, stderr="unsupported Python version 3.5.10")
     with pytest.raises(RuntimeError, match=r"older than the minimum 3\.6 python-discovery can query"):
-        PythonInfo.from_exe(str(exe), ignore_cache=True)
+        PythonInfo.from_exe(sys.executable, ignore_cache=True)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
-def test_from_exe_too_old_python_verdict_cached(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_from_exe_too_old_python_verdict_cached(probe: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     cache = DiskCache(tmp_path / "cache")
-    exe = _write_fake_python(tmp_path, stderr="unsupported Python version 3.5.10\n$0")
-    assert PythonInfo.from_exe(str(exe), cache, raise_on_error=False, ignore_cache=True) is None
-    assert PythonInfo.from_exe(str(exe), cache, raise_on_error=False, ignore_cache=True) is None
-    assert len(_interrogations(exe)) == 1
+    _write_failing_probe(probe, stderr=f"unsupported Python version 3.5.10\n{sys.executable}")
+    assert PythonInfo.from_exe(sys.executable, cache, raise_on_error=False, ignore_cache=True) is None
+    assert PythonInfo.from_exe(sys.executable, cache, raise_on_error=False, ignore_cache=True) is None
+    assert len(_interrogations(probe)) == 1
     assert len([record for record in caplog.records if record.levelno == logging.WARNING]) == 1
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
-def test_from_exe_too_old_python_shim_verdict_not_cached(tmp_path: Path) -> None:
+def test_from_exe_too_old_python_shim_verdict_not_cached(probe: Path, tmp_path: Path) -> None:
     cache = DiskCache(tmp_path / "cache")
-    exe = _write_fake_python(tmp_path, stderr=f"unsupported Python version 3.5.10\n{sys.executable}")
+    _write_failing_probe(probe, stderr=f"unsupported Python version 3.5.10\n{tmp_path / 'missing-python'}")
 
-    assert PythonInfo.from_exe(str(exe), cache, raise_on_error=False, ignore_cache=True) is None
-    assert PythonInfo.from_exe(str(exe), cache, raise_on_error=False, ignore_cache=True) is None
-    assert len(_interrogations(exe)) == 2
+    assert PythonInfo.from_exe(sys.executable, cache, raise_on_error=False, ignore_cache=True) is None
+    assert PythonInfo.from_exe(sys.executable, cache, raise_on_error=False, ignore_cache=True) is None
+    assert len(_interrogations(probe)) == 2
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable script")
 @pytest.mark.parametrize("ignore_cache", [pytest.param(False, id="memory"), pytest.param(True, id="disk")])
 def test_from_exe_shim_result_changes_with_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ignore_cache: bool
+    probe: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ignore_cache: bool
 ) -> None:
-    shim = tmp_path / "shim"
-    shim.write_text(
-        f"#!{sys.executable}\n"
+    probe.write_text(
         "from runpy import run_path\nimport sys\nfrom pathlib import Path\n"
+        "sys.executable = str(Path.cwd() / 'python')\n"
         "sys.prefix = (Path.cwd() / '.python-version').read_text(encoding='utf-8').strip()\n"
-        "run_path(sys.argv.pop(1), run_name='__main__')\n",
+        f"run_path({str(_PY_INFO_SCRIPT)!r}, run_name='__main__')\n",
         encoding="utf-8",
     )
-    shim.chmod(0o755)
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()
     second.mkdir()
@@ -513,25 +542,25 @@ def test_from_exe_shim_result_changes_with_directory(
     cache = DiskCache(tmp_path / "cache")
 
     monkeypatch.chdir(first)
-    earlier = PythonInfo.from_exe(str(shim), cache, ignore_cache=ignore_cache, resolve_to_host=False)
+    earlier = PythonInfo.from_exe(sys.executable, cache, ignore_cache=ignore_cache, resolve_to_host=False)
     monkeypatch.chdir(second)
-    later = PythonInfo.from_exe(str(shim), cache, ignore_cache=ignore_cache, resolve_to_host=False)
+    later = PythonInfo.from_exe(sys.executable, cache, ignore_cache=ignore_cache, resolve_to_host=False)
 
     assert earlier is not None
     assert later is not None
     assert (earlier.prefix, later.prefix) == (str(first), str(second))
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
-def test_from_exe_marker_without_version(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_from_exe_marker_without_version(probe: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
-    exe = _write_fake_python(tmp_path, stderr="unsupported Python version ")
-    assert PythonInfo.from_exe(str(exe), raise_on_error=False, ignore_cache=True) is None
+    _write_failing_probe(probe, stderr="unsupported Python version ")
+    assert PythonInfo.from_exe(sys.executable, raise_on_error=False, ignore_cache=True) is None
     record = next(iter(caplog.records))
-    assert record.getMessage() == f"{exe} is Python unknown, older than the minimum 3.6 python-discovery can query"
+    assert record.getMessage() == (
+        f"{sys.executable} is Python unknown, older than the minimum 3.6 python-discovery can query"
+    )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fake interpreter")
 @pytest.mark.parametrize(
     ("stderr", "code"),
     [
@@ -540,15 +569,13 @@ def test_from_exe_marker_without_version(tmp_path: Path, caplog: pytest.LogCaptu
         pytest.param("something crashed", 79, id="exit-code-without-marker"),
     ],
 )
-def test_from_exe_query_failure_retries(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, stderr: str, code: int
-) -> None:
+def test_from_exe_query_failure_retries(probe: Path, caplog: pytest.LogCaptureFixture, stderr: str, code: int) -> None:
     caplog.set_level(logging.INFO)
-    exe = _write_fake_python(tmp_path, stderr=stderr, code=code)
-    assert PythonInfo.from_exe(str(exe), raise_on_error=False, ignore_cache=True) is None
+    _write_failing_probe(probe, stderr=stderr, code=code)
+    assert PythonInfo.from_exe(sys.executable, raise_on_error=False, ignore_cache=True) is None
     assert not [record for record in caplog.records if record.levelno == logging.WARNING]
     assert any("failed to query" in record.getMessage() for record in caplog.records)
-    assert len(_interrogations(exe)) == 2
+    assert len(_interrogations(probe)) == 2
 
 
 def test_from_exe_cache_entry_with_bad_content(tmp_path: Path) -> None:
@@ -591,7 +618,7 @@ def test_from_exe_recovers_unusable_cache_path(tmp_path: Path, folder: str, suff
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symbolic links")
-def test_from_exe_does_not_lock_through_linked_folder(tmp_path: Path) -> None:
+def test_from_exe_does_not_lock_through_linked_folder(tmp_path: Path) -> None:  # pragma: posix cover
     (target := tmp_path / "target").mkdir()
     (folder := tmp_path / "cache" / "py_info" / "4").mkdir(parents=True)
     (folder / "locks-v2").symlink_to(target, target_is_directory=True)
@@ -756,15 +783,13 @@ def test_from_exe_timeout_warning_cache_is_bounded(caplog: pytest.LogCaptureFixt
     ]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell launcher")
-def test_from_exe_timeout_with_inherited_pipes(tmp_path: Path) -> None:
-    executable = tmp_path / "python3.11"
-    executable.write_text("#!/bin/sh\n/bin/sleep 3 &\nexit 0\n")
-    executable.chmod(0o755)
+def test_from_exe_timeout_with_inherited_pipes(probe: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    probe.write_text(_INHERIT_QUERY_PIPES, encoding="utf-8")
 
     started = monotonic()
     result = PythonInfo.from_exe(
-        str(executable),
+        sys.executable,
         env={**os.environ, "PY_DISCOVERY_TIMEOUT": "0.1"},
         ignore_cache=True,
         raise_on_error=False,
@@ -773,6 +798,9 @@ def test_from_exe_timeout_with_inherited_pipes(tmp_path: Path) -> None:
 
     assert result is None
     assert monotonic() - started < 2.5
+    assert [record.getMessage() for record in caplog.records] == [
+        f"failed to query {sys.executable} with code -1 err: 'timed out'"
+    ]
 
 
 @pytest.mark.parametrize("ignore_cache", [pytest.param(False, id="memory"), pytest.param(True, id="disk")])

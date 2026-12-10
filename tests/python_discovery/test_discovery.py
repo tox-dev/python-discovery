@@ -71,14 +71,19 @@ def test_discovery_via_path(
     exe_name = f"{name}{exe_ver}{_EXE_SUFFIX}"
     target = tmp_path / current.install_path("scripts")
     target.mkdir(parents=True)
-    Path(str(target / exe_name)).symlink_to(sys.executable)
-    pyvenv_cfg = Path(sys.executable).parents[1] / "pyvenv.cfg"
-    with contextlib.suppress(FileNotFoundError):
-        (target / pyvenv_cfg.name).write_bytes(pyvenv_cfg.read_bytes())
+    _link_current_interpreter(target / exe_name)
     monkeypatch.setenv("PATH", os.pathsep.join([str(target), *os.environ.get("PATH", "").split(os.pathsep)]))
     interpreter = get_interpreter(core, [])
 
     assert interpreter is not None
+
+
+def _link_current_interpreter(link: Path) -> None:
+    link.symlink_to(sys.executable)
+    if IS_WIN:  # pragma: win32 cover
+        pyvenv_cfg = Path(sys.executable).parents[1] / "pyvenv.cfg"
+        with contextlib.suppress(FileNotFoundError):
+            (link.parent / pyvenv_cfg.name).write_bytes(pyvenv_cfg.read_bytes())
 
 
 def test_discovery_via_path_not_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,7 +100,7 @@ def test_unknown_implementation_rejects_python_on_path(tmp_path: Path, session_c
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink names")
-def test_discovery_via_path_literal_symlink(tmp_path: Path) -> None:
+def test_discovery_via_path_literal_symlink(tmp_path: Path) -> None:  # pragma: posix cover
     link = tmp_path / "python_custom"
     link.symlink_to(sys.executable)
 
@@ -110,7 +115,13 @@ def test_discovery_via_windows_path_literal_symlink(tmp_path: Path) -> None:  # 
     link = tmp_path / "python_custom.exe"
     link.symlink_to(Path(sys.base_prefix) / "python.exe")
 
-    interpreter = get_interpreter("python_custom", [], env={"PATH": f"{tmp_path};{sys.base_prefix}"})
+    # CPython 3.9 and 3.10 look for the standard library beside the symlink.
+    env = {
+        "PATH": f"{tmp_path};{sys.base_prefix}",
+        "PYTHONHOME": sys.base_prefix,
+        "SYSTEMROOT": os.environ["SYSTEMROOT"],
+    }
+    interpreter = get_interpreter("python_custom", [], env=env)
 
     assert interpreter is not None
     assert interpreter.executable == str(link)
@@ -121,7 +132,7 @@ def test_discovery_via_windows_path_literal_symlink(tmp_path: Path) -> None:  # 
 def test_pypy_spec_rejects_cpython_alias(name: str, tmp_path: Path, session_cache: DiskCache) -> None:
     threaded = "t" * PythonInfo.current_system(session_cache).free_threaded
     version = f"{sys.version_info.major}.{sys.version_info.minor}{threaded}"
-    (tmp_path / f"{name}{version}{_EXE_SUFFIX}").symlink_to(sys.executable)
+    _link_current_interpreter(tmp_path / f"{name}{version}{_EXE_SUFFIX}")
     env = {"PATH": str(tmp_path), "UV_PYTHON_INSTALL_DIR": str(tmp_path / "missing")}
 
     selected = get_interpreter(f"pypy{version}", [], cache=session_cache, env=env)
@@ -164,7 +175,7 @@ def test_mixed_case_generic_spec_finds_lowercase_executable(tmp_path: Path, sess
         pytest.param("[]", id="array"),
     ],
 )
-def test_discovery_skips_candidate_with_wrong_shape_json(tmp_path: Path, output: str) -> None:
+def test_discovery_skips_candidate_with_wrong_shape_json(tmp_path: Path, output: str) -> None:  # pragma: posix cover
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()
     second.mkdir()
@@ -756,7 +767,7 @@ def test_shim_python_version_file_not_utf8(
 @_POSIX_PERMISSIONS
 def test_shim_unreadable_python_version_file_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pyenv_probed: Callable[[], tuple[str, ...]]
-) -> None:
+) -> None:  # pragma: posix cover
     (tmp_path / ".python-version").write_text("2.7.18\n", encoding="utf-8")
     (unreadable := tmp_path / "child" / ".python-version").parent.mkdir()
     unreadable.write_text("3.12.0\n", encoding="utf-8")
@@ -799,7 +810,7 @@ def test_shim_unnameable_working_directory_without_pwd_reads_global_version(
 @_POSIX_PERMISSIONS
 def test_shim_unsearchable_directory_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pyenv_probed: Callable[[], tuple[str, ...]]
-) -> None:
+) -> None:  # pragma: posix cover
     (tmp_path / ".python-version").write_text("2.7.18\n", encoding="utf-8")
     (work := tmp_path / "locked" / "work").mkdir(parents=True)
     monkeypatch.chdir(work)
@@ -1232,7 +1243,7 @@ def test_propose_interpreters_try_first_with_missing(tmp_path: Path) -> None:
 
 def test_propose_interpreters_try_first_with_duplicate(tmp_path: Path, session_cache: DiskCache) -> None:
     link = tmp_path / _PYTHON_NAME
-    link.symlink_to(sys.executable)
+    _link_current_interpreter(link)
     results = list(propose_interpreters(PythonSpec.from_string_spec("python"), [str(link), str(link)], session_cache))
     assert [info.executable for info, _ in results if info is not None].count(str(link)) == 1
 
@@ -1242,14 +1253,13 @@ def test_propose_interpreters_relative_path(
     monkeypatch: pytest.MonkeyPatch,
     session_cache: DiskCache,
 ) -> None:
-    Path(sys.executable)
     link = tmp_path / _PYTHON_NAME
-    Path(str(link)).symlink_to(sys.executable)
+    _link_current_interpreter(link)
     spec = PythonSpec.from_string_spec(link.name)
     spec.path = link.name
     monkeypatch.setenv("PATH", str(tmp_path))
     results = list(propose_interpreters(spec, [], session_cache))
-    assert len(results) >= 0
+    assert any(info is not None and info.executable == str(link) for info, _ in results)
 
 
 def test_lazy_path_dump_basic(tmp_path: Path) -> None:
@@ -1264,7 +1274,6 @@ def test_lazy_path_dump_debug_with_dir(tmp_path: Path) -> None:
     assert "subdir" not in result
 
 
-@pytest.mark.skipif(IS_WIN, reason="POSIX test")
 def test_lazy_path_dump_debug_non_executable(tmp_path: Path) -> None:
     (tmp_path / "not_executable").touch(mode=0o644)
     result = repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1"}))
@@ -1273,9 +1282,8 @@ def test_lazy_path_dump_debug_non_executable(tmp_path: Path) -> None:
 
 def test_lazy_path_dump_debug_oserror(tmp_path: Path, mocker: MockerFixture) -> None:
     (tmp_path / "bad_file").touch()
-    mocker.patch("pathlib.Path.is_dir", side_effect=[False, False], autospec=True)
-    mocker.patch("pathlib.Path.stat", side_effect=OSError("permission denied"), autospec=True)
-    repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1"}))
+    mocker.patch.object(LazyPathDump, "_is_executable", side_effect=OSError("permission denied"), autospec=True)
+    assert "bad_file" in repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1"}))
 
 
 def test_active_versions_pyenv_version(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1389,7 +1397,7 @@ def test_propose_interpreters_abs_path_exists(session_cache: DiskCache) -> None:
 
 def test_propose_interpreters_relative_spec_is_abs(tmp_path: Path, session_cache: DiskCache) -> None:
     link = tmp_path / _PYTHON_NAME
-    Path(str(link)).symlink_to(sys.executable)
+    _link_current_interpreter(link)
     spec = PythonSpec.from_string_spec(str(link))
     spec.path = str(link)
     results = list(propose_interpreters(spec, [], session_cache))
@@ -1422,8 +1430,26 @@ def test_read_python_version_file_empty_versions(tmp_path: Path) -> None:
     assert result is None
 
 
+def test_read_python_version_file_skips_unreadable_file(tmp_path: Path, mocker: MockerFixture) -> None:
+    version_file = tmp_path / ".python-version"
+    version_file.write_text("3.12\n", encoding="utf-8")
+    mocker.patch.object(os, "open", side_effect=PermissionError, autospec=True)
+
+    assert _read_python_version_file(str(version_file), search_parents=False) is None
+
+
+def test_read_python_version_file_skips_device(tmp_path: Path, mocker: MockerFixture) -> None:
+    version_file = tmp_path / ".python-version"
+    version_file.write_text("3.12\n", encoding="utf-8")
+    status = list(version_file.stat())
+    status[stat.ST_MODE] = stat.S_IFCHR
+    mocker.patch.object(os, "fstat", return_value=os.stat_result(status), autospec=True)
+
+    assert _read_python_version_file(str(version_file), search_parents=False) is None
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX FIFOs")
-def test_versions_in_file_skips_fifo(tmp_path: Path) -> None:
+def test_versions_in_file_skips_fifo(tmp_path: Path) -> None:  # pragma: posix cover
     # a writer that never closes makes an unfixed read wait forever, so the call runs in a thread with a deadline
     os.mkfifo(version_file := tmp_path / ".python-version")
     reader = os.open(version_file, os.O_RDONLY | os.O_NONBLOCK)

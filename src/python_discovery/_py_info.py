@@ -135,7 +135,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 
     def __init__(self) -> None:
         self.__dict__.update(self.from_dict(PythonInfoCollector().to_dict()).__dict__)
-        if "TCL_LIBRARY" in os.environ and sys.platform != "win32":
+        if "TCL_LIBRARY" in os.environ and sys.platform != "win32":  # pragma: posix cover
             # Loaded Tcl can hang every later fork child before exec, so a child process asks it.
             self.tcl_lib, self.tk_lib = _tcl_tk_libs_from_a_child()
 
@@ -517,7 +517,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
             return True
         basename = os.path.basename(self.executable)
         spec_path = spec.path
-        if sys.platform == "win32":
+        if sys.platform == "win32":  # pragma: win32 cover
             basename, suffix = os.path.splitext(basename)
             spec_path = spec_path[: -len(suffix)] if suffix and spec_path.endswith(suffix) else spec_path
         return basename == spec_path
@@ -717,7 +717,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         return sorted_discovered[0]
 
 
-def _tcl_tk_libs_from_a_child() -> tuple[str | None, str | None]:
+def _tcl_tk_libs_from_a_child() -> tuple[str | None, str | None]:  # pragma: posix cover
     from ._cached_py_info import run_subprocess  # ruff:ignore[import-outside-top-level] import cycle
 
     try:
