@@ -232,9 +232,13 @@ def get_paths(env: Mapping[str, str]) -> Generator[Path, None, None]:
     if path:
         # Relative entries can execute an interpreter supplied by the working directory.
         for entry in map(Path, filter(None, path.split(os.pathsep))):
+            if not entry.is_absolute():
+                continue
             with suppress(OSError):
-                if entry.is_absolute() and entry.is_dir() and next(entry.iterdir(), None):
-                    yield entry
+                with os.scandir(entry) as children:
+                    if next(children, None) is None:
+                        continue
+                yield entry
 
 
 class LazyPathDump:
