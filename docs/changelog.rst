@@ -6,6 +6,20 @@
 
 .. towncrier release notes start
 
+.. _release-1-9-12:
+
+**********************
+ v1.9.12 (2026-12-12)
+**********************
+
+.. _release-1-9-12-performance:
+
+Performance
+-----------
+
+- Check whether PATH directories are empty without listing every entry during interpreter discovery (:pr:`307`) by
+  :user:`praffulomg` and :user:`gaborbernat`.
+
 .. _release-1-9-11:
 
 **********************
