@@ -465,6 +465,19 @@ def test_get_paths_no_path_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert all(path.is_absolute() for path in get_paths({}))
 
 
+def test_get_paths_reads_only_first_directory_entry(tmp_path: Path, mocker: MockerFixture) -> None:
+    (tmp_path / "first").touch()
+    scan = mocker.patch("python_discovery._discovery.os.scandir", autospec=True)
+    entries = scan.return_value.__enter__.return_value
+    entries.__next__.return_value = mocker.sentinel.first_entry
+
+    assert list(get_paths({"PATH": str(tmp_path)})) == [tmp_path]
+
+    scan.assert_called_once_with(tmp_path)
+    entries.__next__.assert_called_once()
+    scan.return_value.__exit__.assert_called_once_with(None, None, None)
+
+
 @pytest.mark.parametrize("relative", [".", "bin", "~/.local/bin"])
 def test_get_paths_skips_relative_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: str) -> None:
     monkeypatch.chdir(tmp_path)

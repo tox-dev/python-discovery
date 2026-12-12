@@ -232,8 +232,12 @@ def get_paths(env: Mapping[str, str]) -> Generator[Path, None, None]:
     if path:
         # Relative entries can execute an interpreter supplied by the working directory.
         for entry in map(Path, filter(None, path.split(os.pathsep))):
+            if not entry.is_absolute():
+                continue
             with suppress(OSError):
-                if entry.is_absolute() and entry.is_dir() and next(entry.iterdir(), None):
+                with os.scandir(entry) as children:
+                    has_entries = next(children, None) is not None
+                if has_entries:
                     yield entry
 
 
