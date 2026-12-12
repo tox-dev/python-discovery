@@ -236,9 +236,9 @@ def get_paths(env: Mapping[str, str]) -> Generator[Path, None, None]:
                 continue
             with suppress(OSError):
                 with os.scandir(entry) as children:
-                    has_entries = next(children, None) is not None
-                if has_entries:
-                    yield entry
+                    if next(children, None) is None:
+                        continue
+                yield entry
 
 
 class LazyPathDump:
