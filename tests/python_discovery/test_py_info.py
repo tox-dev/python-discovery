@@ -780,13 +780,12 @@ def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("attr", "value"),
     [
-        ("implementation", "PyPy"),
-        ("architecture", 32),
-        ("sysconfig_platform", "linux-aarch64"),
-        ("free_threaded", True),
-        ("debug_build", True),
+        pytest.param("implementation", "PyPy", id="implementation"),
+        pytest.param("architecture", 32, id="architecture"),
+        pytest.param("sysconfig_platform", "linux-aarch64", id="machine"),
+        pytest.param("free_threaded", True, id="free_threaded"),
+        pytest.param("debug_build", True, id="debug_build"),
     ],
-    ids=["implementation", "architecture", "machine", "free_threaded", "debug_build"],
 )
 def test_discover_exe_cache_keeps_requested_traits(
     tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache, attr: str, value: object
@@ -816,7 +815,7 @@ def test_discover_exe_cache_keeps_requested_traits(
         PythonInfo.clear_cache(session_cache)
 
 
-@pytest.mark.parametrize("exact", [True, False], ids=["exact", "inexact"])
+@pytest.mark.parametrize("exact", [pytest.param(True, id="exact"), pytest.param(False, id="inexact")])
 def test_discover_exe_cache_separates_matching_variants_in_same_prefix(
     exact: bool, tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache
 ) -> None:
