@@ -742,14 +742,24 @@ def test_resolve_to_system_repeated_prefix_with_parent_segments(tmp_path: Path, 
 def test_discover_exe_cache_hit(mocker: MockerFixture) -> None:
     info = copy.deepcopy(_CURRENT)
     cached = copy.deepcopy(_CURRENT)
-    PythonInfo._cache_exe_discovery["/some/prefix", True, info.version_info] = cached
+    key = (
+        "/some/prefix",
+        True,
+        info.implementation,
+        info.architecture,
+        info.machine,
+        info.version_info,
+        info.free_threaded,
+        info.debug_build,
+    )
+    PythonInfo._cache_exe_discovery[key] = cached
     try:
         result = info.discover_exe(
             mocker.create_autospec(PyInfoCache, instance=True), prefix="/some/prefix", exact=True
         )
         assert result is cached
     finally:
-        del PythonInfo._cache_exe_discovery["/some/prefix", True, info.version_info]
+        del PythonInfo._cache_exe_discovery[key]
 
 
 def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
@@ -765,6 +775,73 @@ def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
             other.discover_exe(cache, prefix)
     finally:
         PythonInfo.clear_cache(cache)
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"),
+    [
+        ("implementation", "PyPy"),
+        ("architecture", 32),
+        ("sysconfig_platform", "linux-aarch64"),
+        ("free_threaded", True),
+        ("debug_build", True),
+    ],
+    ids=["implementation", "architecture", "machine", "free_threaded", "debug_build"],
+)
+def test_discover_exe_cache_keeps_requested_traits(
+    tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache, attr: str, value: object
+) -> None:
+    only_exe = tmp_path / "python"
+    only_exe.write_text("", encoding="utf-8")
+    original = copy.deepcopy(_CURRENT)
+    original.implementation = "CPython"
+    original.architecture = 64
+    original.sysconfig_platform = "linux-x86_64"
+    original.free_threaded = False
+    original.debug_build = False
+    original.executable = str(only_exe)
+    other = copy.deepcopy(original)
+    setattr(other, attr, value)
+
+    mocker.patch.object(PythonInfo, "_find_possible_exe_names", return_value=["python"], autospec=True)
+    mocker.patch.object(PythonInfo, "_find_possible_folders", return_value=[str(tmp_path)], autospec=True)
+    mocker.patch.object(PythonInfo, "from_exe", return_value=original, autospec=True)
+
+    PythonInfo.clear_cache(session_cache)
+    try:
+        assert original.discover_exe(session_cache, prefix=str(tmp_path)) is original
+        with pytest.raises(RuntimeError):
+            other.discover_exe(session_cache, prefix=str(tmp_path))
+    finally:
+        PythonInfo.clear_cache(session_cache)
+
+
+@pytest.mark.parametrize("exact", [True, False], ids=["exact", "inexact"])
+def test_discover_exe_cache_separates_matching_variants_in_same_prefix(
+    exact: bool, tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache
+) -> None:
+    def make_info(*, free_threaded: bool, name: str) -> PythonInfo:
+        info = copy.deepcopy(_CURRENT)
+        info.free_threaded = free_threaded
+        exe = tmp_path / name
+        exe.write_text("", encoding="utf-8")
+        info.executable = str(exe)
+        return info
+
+    standard = make_info(free_threaded=False, name="python")
+    free_threaded = make_info(free_threaded=True, name="python-t")
+    by_path = {info.executable: info for info in (standard, free_threaded)}
+
+    mocker.patch.object(PythonInfo, "_find_possible_exe_names", return_value=["python", "python-t"], autospec=True)
+    mocker.patch.object(PythonInfo, "_find_possible_folders", return_value=[str(tmp_path)], autospec=True)
+    mocker.patch.object(PythonInfo, "from_exe", side_effect=lambda exe, *_a, **_k: by_path[exe], autospec=True)
+
+    PythonInfo.clear_cache(session_cache)
+    try:
+        assert standard.discover_exe(session_cache, prefix=str(tmp_path), exact=exact) is standard
+        assert free_threaded.discover_exe(session_cache, prefix=str(tmp_path), exact=exact) is free_threaded
+    finally:
+        PythonInfo.clear_cache(session_cache)
 
 
 def test_check_exe_none_path(tmp_path: Path, mocker: MockerFixture) -> None:

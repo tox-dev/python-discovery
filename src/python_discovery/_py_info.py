@@ -131,7 +131,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 
     _current = None
 
-    _cache_exe_discovery: ClassVar[dict[tuple[str, bool, VersionInfo], PythonInfo]] = {}
+    _cache_exe_discovery: ClassVar[dict[tuple[str, bool, str, int, str, VersionInfo, bool, bool], PythonInfo]] = {}
 
     def __init__(self) -> None:
         self.__dict__.update(self.from_dict(PythonInfoCollector().to_dict()).__dict__)
@@ -587,7 +587,16 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         :returns: the matching interpreter information.
         :raises RuntimeError: if no matching interpreter is found.
         """
-        key = prefix, exact, self.version_info
+        key = (
+            prefix,
+            exact,
+            self.implementation,
+            self.architecture,
+            self.machine,
+            self.version_info,
+            self.free_threaded,
+            self.debug_build,
+        )
         if key in self._cache_exe_discovery and prefix:
             _LOGGER.debug("discover exe from cache %s - exact %s: %r", prefix, exact, self._cache_exe_discovery[key])
             return self._cache_exe_discovery[key]
