@@ -788,7 +788,7 @@ def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
     ],
 )
 def test_discover_exe_cache_keeps_requested_traits(
-    tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache, attr: str, value: object
+    tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache, attr: str, value: str | int | bool
 ) -> None:
     only_exe = tmp_path / "python"
     only_exe.write_text("", encoding="utf-8")
