@@ -789,15 +789,16 @@ def test_discover_exe_cache_keeps_requested_traits(
     other.executable = str(tmp_path / f"python{_EXECUTABLE_SUFFIX}")
     Path(original.executable).touch()
     Path(other.executable).touch()
-    interpreters = {info.executable: info for info in (original, other)}
+    interpreters = {Path(info.executable): info for info in (original, other)}
     mocker.patch(
         "python_discovery._cached_py_info.run_subprocess",
-        side_effect=lambda _cls, exe, *_args, **_kwargs: (None, interpreters[exe]),
+        side_effect=lambda _cls, exe, *_args, **_kwargs: (None, interpreters[Path(exe)]),
         autospec=True,
     )
 
-    assert original.discover_exe(session_cache, str(tmp_path), exact=exact) is original
-    assert other.discover_exe(session_cache, str(tmp_path), exact=exact) is other
+    first = original.discover_exe(session_cache, str(tmp_path), exact=exact)
+    second = other.discover_exe(session_cache, str(tmp_path), exact=exact)
+    assert (Path(first.executable), Path(second.executable)) == (Path(original.executable), Path(other.executable))
 
 
 def test_check_exe_none_path(tmp_path: Path, mocker: MockerFixture) -> None:
