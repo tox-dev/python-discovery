@@ -6,6 +6,21 @@
 
 .. towncrier release notes start
 
+.. _release-1-9-13:
+
+**********************
+ v1.9.13 (2026-12-14)
+**********************
+
+.. _release-1-9-13-fixed:
+
+Fixed
+-----
+
+- Fix :meth:`~python_discovery.PythonInfo.discover_exe` returning a cached interpreter from a different build of the
+  same version, such as standard Python when looking for free-threaded Python (:pr:`308`) by :user:`cosmoh8sgrass` and
+  :user:`gaborbernat`.
+
 .. _release-1-9-12:
 
 **********************
