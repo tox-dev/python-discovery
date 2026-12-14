@@ -8,6 +8,16 @@ Installation
 
    pip install python-discovery
 
+On Python 3.11 and newer, wheels include a software bill of materials (SBOM) by default. If your distribution
+generates its own SBOM, you can build from the source archive without installing ``python-sbom``. Install the
+requirements in ``build-system.requires`` and the ``build`` package, then run this in the unpacked source tree.
+
+.. code-block:: console
+
+   HATCH_BUILD_NO_HOOKS=1 python3 -m build --wheel --no-isolation
+
+This disables all Hatchling build hooks for this command. The only build hook in ``python-discovery`` generates the SBOM.
+
 Core concepts
 -------------
 
