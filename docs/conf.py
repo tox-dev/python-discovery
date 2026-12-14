@@ -5,9 +5,15 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+from docutils import nodes
+from sphinxcontrib.mermaid import mermaid
 
 from python_discovery import __version__
+
+if TYPE_CHECKING:
+    from sphinx.application import Sphinx
 
 company: Final[str] = "tox-dev"
 name = "python-discovery"
@@ -78,3 +84,16 @@ html_theme_options = {
 html_css_files = ["custom.css"]
 
 markdown_http_base = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
+
+
+def setup(app: Sphinx) -> None:
+    app.connect("doctree-resolved", _render_markdown_nodes)
+
+
+def _render_markdown_nodes(app: Sphinx, tree: nodes.document, _docname: str) -> None:
+    if app.builder.format != "markdown":
+        return
+    for diagram in tree.findall(mermaid):
+        diagram.replace_self(nodes.literal_block("", diagram["code"], language="mermaid"))
+    for separator in tree.findall(nodes.abbreviation):
+        separator.replace_self(nodes.Text(separator.astext()))
