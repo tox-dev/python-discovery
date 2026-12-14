@@ -739,17 +739,13 @@ def test_resolve_to_system_repeated_prefix_with_parent_segments(tmp_path: Path, 
     assert result.system_executable == repeated.executable
 
 
-def test_discover_exe_cache_hit(mocker: MockerFixture) -> None:
-    info = copy.deepcopy(_CURRENT)
-    cached = copy.deepcopy(_CURRENT)
-    PythonInfo._cache_exe_discovery["/some/prefix", True, info.version_info] = cached
-    try:
-        result = info.discover_exe(
-            mocker.create_autospec(PyInfoCache, instance=True), prefix="/some/prefix", exact=True
-        )
-        assert result is cached
-    finally:
-        del PythonInfo._cache_exe_discovery["/some/prefix", True, info.version_info]
+def test_discover_exe_cache_hit(tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache) -> None:
+    exe = tmp_path / f"python{_EXECUTABLE_SUFFIX}"
+    exe.touch()
+    mocker.patch("python_discovery._cached_py_info.run_subprocess", return_value=(None, _CURRENT), autospec=True)
+    found = _CURRENT.discover_exe(session_cache, str(tmp_path))
+    exe.unlink()
+    assert _CURRENT.discover_exe(session_cache, str(tmp_path)) is found
 
 
 def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
@@ -765,6 +761,44 @@ def test_discover_exe_cache_keeps_requested_version(tmp_path: Path) -> None:
             other.discover_exe(cache, prefix)
     finally:
         PythonInfo.clear_cache(cache)
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"),
+    [
+        pytest.param("implementation", "PyPy", id="implementation"),
+        pytest.param("architecture", 32, id="architecture"),
+        pytest.param("sysconfig_platform", "linux-aarch64", id="machine"),
+        pytest.param("free_threaded", True, id="free_threaded"),
+        pytest.param("debug_build", True, id="debug_build"),
+    ],
+)
+@pytest.mark.parametrize("exact", [pytest.param(True, id="exact"), pytest.param(False, id="inexact")])
+def test_discover_exe_cache_keeps_requested_traits(
+    tmp_path: Path, mocker: MockerFixture, session_cache: DiskCache, attr: str, value: str | int | bool, exact: bool
+) -> None:
+    original = copy.deepcopy(_CURRENT)
+    original.implementation = "CPython"
+    original.architecture = 64
+    original.sysconfig_platform = "linux-x86_64"
+    original.free_threaded = False
+    original.debug_build = False
+    original.executable = str(tmp_path / f"python3{_EXECUTABLE_SUFFIX}")
+    other = copy.deepcopy(original)
+    setattr(other, attr, value)
+    other.executable = str(tmp_path / f"python{_EXECUTABLE_SUFFIX}")
+    Path(original.executable).touch()
+    Path(other.executable).touch()
+    interpreters = {Path(info.executable): info for info in (original, other)}
+    mocker.patch(
+        "python_discovery._cached_py_info.run_subprocess",
+        side_effect=lambda _cls, exe, *_args, **_kwargs: (None, interpreters[Path(exe)]),
+        autospec=True,
+    )
+
+    first = original.discover_exe(session_cache, str(tmp_path), exact=exact)
+    second = other.discover_exe(session_cache, str(tmp_path), exact=exact)
+    assert (Path(first.executable), Path(second.executable)) == (Path(original.executable), Path(other.executable))
 
 
 def test_check_exe_none_path(tmp_path: Path, mocker: MockerFixture) -> None:
