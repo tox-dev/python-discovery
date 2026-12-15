@@ -6,6 +6,28 @@
 
 .. towncrier release notes start
 
+.. _release-1-9-14:
+
+**********************
+ v1.9.14 (2026-12-15)
+**********************
+
+.. _release-1-9-14-documentation:
+
+Documentation
+-------------
+
+- Restore Mermaid diagrams in the Markdown documentation (:pr:`311`) by :user:`gaborbernat`.
+
+.. _release-1-9-14-packaging:
+
+Packaging
+---------
+
+- Distribution packagers can set ``PYTHON_SBOM_DISABLE=1`` to build without ``python-sbom``. Builds without isolation
+  now require ``python-sbom-backend`` and, on Python 3.11 or later, ``python-sbom>=0.6`` unless disabled (:pr:`313`) by
+  :user:`gaborbernat`.
+
 .. _release-1-9-13:
 
 **********************
