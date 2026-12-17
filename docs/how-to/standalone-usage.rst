@@ -258,3 +258,23 @@ protocol.
        def py_info_clear(self) -> None: ...
 
 Any object that matches the protocol works -- no inheritance required.
+
+Build a wheel without a software bill of materials
+--------------------------------------------------
+
+If you package python-discovery for a distribution, unpack the source distribution from
+`PyPI <https://pypi.org/project/python-discovery/#files>`_. It includes the release version in ``PKG-INFO``.
+A GitHub tag archive lacks both that file and the Git history that
+`hatch-vcs <https://github.com/ofek/hatch-vcs>`_ uses to determine the version.
+
+With `build <https://build.pypa.io/>`_ and ``--no-isolation``, install the packages listed in
+``[build-system].requires`` in your build environment first. Run the following command from the unpacked directory.
+
+.. code-block:: console
+
+   $ PYTHON_SBOM_DISABLE=1 python -m build --wheel --no-isolation
+
+If you see ``Cannot import 'python_sbom_backend'``, install
+`python-sbom-backend <https://pypi.org/project/python-sbom-backend/>`_ in that environment.
+The backend reads ``PYTHON_SBOM_DISABLE`` after import and skips the
+`python-sbom <https://pypi.org/project/python-sbom/>`_ generator. You do not need a local ``hatch_build.py``.
