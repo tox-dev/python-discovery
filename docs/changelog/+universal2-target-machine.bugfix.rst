@@ -1,0 +1,1 @@
+Derive :attr:`~python_discovery.PythonInfo.machine` for macOS ``universal2`` builds from the interrogated interpreter's ``marker_environment["platform_machine"]`` instead of the host process's ``platform.machine()``.
