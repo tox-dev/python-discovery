@@ -410,17 +410,11 @@ def test_py_info_machine_derivation(platform: str, expected: str) -> None:
     assert info.machine == expected
 
 
-@pytest.mark.parametrize("runtime_isa", ["arm64", "x86_64"])
-def test_py_info_machine_derivation_universal2(runtime_isa: str) -> None:
-    info = copy.deepcopy(_CURRENT)
-    info.sysconfig_platform = "macosx-11.0-universal2"
-    info.marker_environment["platform_machine"] = runtime_isa
-    assert info.machine == runtime_isa
-
-
-@pytest.mark.parametrize("target_isa", ["arm64", "x86_64"])
-def test_py_info_universal2_uses_target_machine(tmp_path: Path, target_isa: str) -> None:
-    other_isa: Final[str] = {"arm64": "x86_64", "x86_64": "arm64"}[target_isa]
+@pytest.mark.parametrize(
+    ("target_isa", "other_isa"),
+    [pytest.param("arm64", "x86_64", id="arm64"), pytest.param("x86_64", "arm64", id="x86_64")],
+)
+def test_py_info_universal2_uses_target_machine(tmp_path: Path, target_isa: str, other_isa: str) -> None:
     (tmp_path / "sitecustomize.py").write_text(
         "import platform, sysconfig\n"
         'sysconfig.get_platform = lambda: "macosx-11.0-universal2"\n'
@@ -435,14 +429,8 @@ def test_py_info_universal2_uses_target_machine(tmp_path: Path, target_isa: str)
     )
     assert info is not None
     assert (info.sysconfig_platform, info.machine) == ("macosx-11.0-universal2", target_isa)
-    assert info.satisfies(
-        PythonSpec.from_string_spec(f"{info.implementation}-{info.architecture}-{target_isa}"),
-        impl_must_match=True,
-    )
-    assert not info.satisfies(
-        PythonSpec.from_string_spec(f"{info.implementation}-{info.architecture}-{other_isa}"),
-        impl_must_match=True,
-    )
+    assert info.satisfies(PythonSpec.from_string_spec(f"python-{target_isa}"), impl_must_match=True)
+    assert not info.satisfies(PythonSpec.from_string_spec(f"python-{other_isa}"), impl_must_match=True)
 
 
 def test_py_info_satisfies_with_machine() -> None:

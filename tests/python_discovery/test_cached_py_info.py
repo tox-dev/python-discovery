@@ -390,6 +390,33 @@ def test_get_via_file_cache_stale_hash(tmp_path: Path) -> None:
     assert isinstance(result2, PythonInfo)
 
 
+@pytest.mark.parametrize(
+    ("caller_machine", "expected"),
+    [pytest.param("arm64", "arm64", id="reuse-native"), pytest.param("x86_64", "x86_64", id="switch-to-rosetta")],
+)
+def test_universal2_disk_cache_tracks_caller_machine(
+    tmp_path: Path, mocker: MockerFixture, caller_machine: str, expected: str
+) -> None:
+    mocker.patch("platform.system", return_value="Darwin", autospec=True)
+    mocker.patch("platform.machine", side_effect=["arm64", caller_machine], autospec=True)
+    (tmp_path / "sitecustomize.py").write_text(
+        "import os, platform, sysconfig\n"
+        'sysconfig.get_platform = lambda: "macosx-11.0-universal2"\n'
+        'platform.machine = lambda: os.environ["TARGET_MACHINE"]\n',
+        encoding="utf-8",
+    )
+    cache = DiskCache(tmp_path / "cache")
+    env = {**os.environ, "PYTHONPATH": str(tmp_path), "TARGET_MACHINE": "arm64"}
+    first = PythonInfo.from_exe(sys.executable, cache, resolve_to_host=False, env=env)
+    assert first is not None
+    assert first.machine == "arm64"
+
+    env["TARGET_MACHINE"] = "x86_64"
+    second = PythonInfo.from_exe(sys.executable, cache, ignore_cache=True, resolve_to_host=False, env=env)
+    assert second is not None
+    assert second.marker_environment["platform_machine"] == expected
+
+
 def test_get_via_file_cache_other_file_system_encoding(tmp_path: Path, mocker: MockerFixture) -> None:
     cache = DiskCache(tmp_path)
     path = Path(sys.executable)
