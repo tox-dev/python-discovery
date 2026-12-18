@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "hashlib",
     "io",
     "pkgutil",
+    "platform",
     "secrets",
     "select",
     "shlex",
@@ -23,6 +24,7 @@ import hashlib
 import logging
 import os
 import pkgutil
+import platform
 import secrets
 import sys
 import tempfile
@@ -61,6 +63,7 @@ if TYPE_CHECKING:
         hash: str | None
         arguments: str | None
         file_system_encoding: str
+        caller_machine: str | None
 
 
 _CACHE: Final[OrderedDict[tuple[Path, str | None], PythonInfo | Exception]] = OrderedDict()
@@ -148,6 +151,7 @@ def _get_via_file_cache(  # ruff:ignore[too-many-arguments] each argument is a s
         "hash": py_info_hash,
         "arguments": executable_args,
         "file_system_encoding": sys.getfilesystemencoding(),
+        "caller_machine": platform.machine() if platform.system() == "Darwin" else None,
     }
     with py_info_store.locked():
         if (cached := _read_cache_entry(cls, py_info_store, entry_meta)) is not None:

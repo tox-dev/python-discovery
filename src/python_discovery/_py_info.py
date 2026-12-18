@@ -8,7 +8,6 @@ __lazy_modules__ = [
     "copy",
     "itertools",
     "json",
-    "platform",
     "string",
     f"{__spec__.parent}._py_info_collect",  # ty: ignore[unresolved-attribute]  # imported modules have a spec
 ]
@@ -17,7 +16,6 @@ import copy
 import json
 import logging
 import os
-import platform
 import sys
 from collections import OrderedDict
 from itertools import product
@@ -356,7 +354,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
 
     @property
     def machine(self) -> str:
-        """The instruction set architecture (ISA) derived from :func:`sysconfig.get_platform`."""
+        """The interpreter's active instruction set architecture (ISA), e.g. ``x86_64`` under Rosetta."""
         plat = self.sysconfig_platform
         if plat is None:
             return "unknown"
@@ -364,7 +362,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
             return "x86"
         isa = plat.rsplit("-", 1)[-1]
         if isa == "universal2":
-            isa = platform.machine().lower()
+            isa = self.marker_environment["platform_machine"]
         return normalize_isa(isa)
 
     @property

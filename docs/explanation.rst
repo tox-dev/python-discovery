@@ -262,6 +262,9 @@ JSON file keyed by the queried path when that path identifies the interpreter th
 such as pyenv shims can select different interpreters in different directories, so their results are
 not cached under the launcher path.
 
+On macOS, switching between native execution and Rosetta can change which architecture a ``universal2`` interpreter
+runs under. Discovery queries the interpreter again when the caller's architecture changes.
+
 .. mermaid::
 
     flowchart TD
@@ -372,6 +375,7 @@ A spec string follows the pattern ``[impl][version][t][d][-arch][-machine]``. Ev
   omitted the build type is unconstrained.
 - **-arch** -- ``-32`` or ``-64`` for 32-bit or 64-bit interpreters.
 - **-machine** -- the CPU instruction set: ``-arm64``, ``-x86_64``, ``-aarch64``, ``-riscv64``, etc.
+  On macOS a ``universal2`` interpreter running under Rosetta matches ``-x86_64`` even when discovery runs as ``arm64``.
 
 Order matters: the parts appear in the sequence shown above. Combine the ABI flags as ``python3.13td``
 (free-threaded then debug, the order CPython uses in ``sys.abiflags``), and keep ``-arch`` before
