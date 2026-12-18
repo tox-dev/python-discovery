@@ -6,6 +6,30 @@
 
 .. towncrier release notes start
 
+.. _release-1-9-15:
+
+**********************
+ v1.9.15 (2026-12-18)
+**********************
+
+.. _release-1-9-15-fixed:
+
+Fixed
+-----
+
+- List files the current user can execute in the POSIX ``PATH`` debug log, including owner-only executables (:pr:`319`)
+  by :user:`gaborbernat`.
+- Match ``-arm64`` and ``-x86_64`` to the architecture the target macOS ``universal2`` interpreter runs under
+  (:pr:`318`) by :user:`arod19` and :user:`gaborbernat`.
+
+.. _release-1-9-15-documentation:
+
+Documentation
+-------------
+
+- Explain how to build a wheel without isolation when ``PYTHON_SBOM_DISABLE=1`` and which backend to install (:pr:`317`)
+  by :user:`gaborbernat`.
+
 .. _release-1-9-14:
 
 **********************
