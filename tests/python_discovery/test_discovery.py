@@ -39,7 +39,6 @@ _SCRIPTS_DIR: Final[str] = "Scripts" if IS_WIN else "bin"
 _PYTHON_NAME: Final[str] = "python.exe" if IS_WIN else "python"
 _PYTHON27_NAME: Final[str] = "python2.7.exe" if IS_WIN else "python2.7"
 _VENV_PYTHON: Final[str] = "Scripts/python.exe" if IS_WIN else "bin/python"
-_A_FILE_NAME: Final[str] = "a_file.exe" if IS_WIN else "a_file"
 _UV_DATA_DIR: Final[str] = "AppData/Roaming/uv/data" if IS_WIN else ".local/share/uv"
 
 
@@ -536,15 +535,13 @@ def test_get_paths_empty_entry_does_not_yield_cwd(tmp_path: Path, monkeypatch: p
     assert not any(path.resolve() == tmp_path.resolve() for path in paths)
 
 
-def test_lazy_path_dump_debug(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("_VIRTUALENV_DEBUG", "1")
-    a_dir = tmp_path
-    executable_file = _A_FILE_NAME
-    (a_dir / executable_file).touch(mode=0o755)
-    (a_dir / "b_file").touch(mode=0o644)
-    output = repr(LazyPathDump(0, a_dir, os.environ))
-    assert executable_file in output
-    assert "b_file" not in output
+def test_lazy_path_dump_debug(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    executable = f"tool{_EXE_SUFFIX}"
+    (tmp_path / executable).touch(mode=0o700)
+    (tmp_path / "data").touch(mode=0o600)
+    get_interpreter("missing", [], env={"PATH": str(tmp_path), "_VIRTUALENV_DEBUG": "1"})
+    assert f"discover PATH[0]={tmp_path} with => {executable}" in caplog.messages
 
 
 def test_discovery_via_version_specifier(session_cache: DiskCache) -> None:

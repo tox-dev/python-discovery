@@ -267,7 +267,7 @@ class LazyPathDump:
         if IS_WIN:  # pragma: win32 cover
             pathext = self.env.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
             return any(file_path.name.upper().endswith(ext) for ext in pathext)
-        return bool(file_path.stat().st_mode & os.X_OK)  # pragma: posix cover
+        return os.access(file_path, os.X_OK)  # pragma: posix cover
 
 
 def _resolve_shim(exe_path: str, env: Mapping[str, str]) -> str | None:
