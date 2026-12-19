@@ -302,8 +302,7 @@ def test_specifier_compatible_release_major_only() -> None:
 
 @pytest.mark.parametrize("method", ["__eq__", "__lt__", "__le__", "__gt__", "__ge__"])
 def test_version_comparison_not_implemented(method: str) -> None:
-    version = SimpleVersion.from_string("3.12")
-    result = getattr(version, method)("3.12")
+    result = getattr(SimpleVersion.from_string("3.12"), method)("3.12")
     assert result is NotImplemented
 
 
