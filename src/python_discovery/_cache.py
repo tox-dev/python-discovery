@@ -116,7 +116,8 @@ class DiskCache:
                     try:
                         status = candidate.lstat()
                     except FileNotFoundError:
-                        candidate.mkdir(exist_ok=True)
+                        # a umask such as 0002 would make the folder group-writable, which the check below rejects
+                        candidate.mkdir(mode=0o755, exist_ok=True)
                         status = candidate.lstat()
                 except OSError:
                     _LOGGER.warning("not caching in %s", candidate, exc_info=True)

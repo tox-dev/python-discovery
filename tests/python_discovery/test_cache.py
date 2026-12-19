@@ -248,6 +248,27 @@ def test_disk_cache_skips_writable_directory(tmp_path: Path, unsafe: str) -> Non
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX ownership and modes")
+@pytest.mark.parametrize(
+    ("umask", "mode"),
+    [
+        pytest.param(0o002, 0o755, id="group-writable"),
+        pytest.param(0o000, 0o755, id="world-writable"),
+        pytest.param(0o077, 0o700, id="private"),
+    ],
+)
+def test_disk_cache_trusts_directories_it_creates(tmp_path: Path, umask: int, mode: int) -> None:  # pragma: posix cover
+    root = tmp_path / "parent" / "cache"
+    previous = os.umask(umask)
+    try:
+        store = DiskCache(root).py_info(Path("/some/path"))
+    finally:
+        os.umask(previous)
+    assert isinstance(store, DiskContentStore)
+    folders = [root.parent, root, root / "py_info", root / "py_info" / "4"]
+    assert [stat.S_IMODE(folder.stat().st_mode) for folder in folders] == [mode] * len(folders)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX ownership and modes")
 def test_disk_cache_skips_linked_directory(tmp_path: Path) -> None:  # pragma: posix cover
     target = tmp_path / "target"
     target.mkdir()
