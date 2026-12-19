@@ -298,3 +298,43 @@ def test_specifier_compatible_release_major_only() -> None:
     assert spec.contains("3.0.5") is True
     assert spec.contains("3.13.7") is True
     assert spec.contains("4.0.0") is False
+
+
+@pytest.mark.parametrize("method", ["__eq__", "__lt__", "__le__", "__gt__", "__ge__"])
+def test_version_comparison_not_implemented(method: str) -> None:
+    version = SimpleVersion.from_string("3.12")
+    result = getattr(version, method)("3.12")
+    assert result is NotImplemented
+
+
+def test_version_comparison_type_error() -> None:
+    version = SimpleVersion.from_string("3.12")
+    with pytest.raises(TypeError):
+        _ = version <= "3.12"
+    with pytest.raises(TypeError):
+        _ = version >= "3.12"
+
+
+def test_version_comparison_reflected_delegation() -> None:
+    class Comparable:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def __ge__(self, other: object) -> bool:
+            self.calls.append("ge")
+            return True
+
+        def __le__(self, other: object) -> bool:
+            self.calls.append("le")
+            return False
+
+        def __gt__(self, other: object) -> bool:
+            msg = "unexpected __gt__ call"
+            raise AssertionError(msg)
+
+    version = SimpleVersion.from_string("3.12")
+    other = Comparable()
+
+    assert (version <= other) is True
+    assert (version >= other) is False
+    assert other.calls == ["ge", "le"]
