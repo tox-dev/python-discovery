@@ -1,2 +1,2 @@
-Create ``DiskCache`` folders writable only by their owner. Under a group-writable umask such as ``0002``, discovery
-rejected the folders it had just created, so it never cached anything and warned on every lookup.
+Fix disk caching on POSIX with a umask such as ``0002``. Previously, ``DiskCache`` created group-writable directories
+and rejected them on each lookup.

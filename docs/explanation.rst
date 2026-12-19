@@ -299,7 +299,9 @@ private directory for the cache root, including when callers share a machine.
 
 A relative cache root refers to the current directory when ``DiskCache`` is created.
 
-Directories that ``DiskCache`` creates are writable only by the current user, whatever the umask.
+On POSIX, ``DiskCache`` requests mode ``0755`` for missing directories. A stricter umask can remove more permissions.
+Existing directories keep their permissions. If an older release created a group-writable cache, remove group write
+access from the affected directories before reusing it.
 
 On POSIX, lock files live in a ``locks-v2`` directory under the checked cache directory. Discovery uses it only when it
 is a real directory that is owned by the current user or root and not writable by others; otherwise it logs a warning

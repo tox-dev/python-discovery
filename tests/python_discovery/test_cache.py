@@ -260,12 +260,11 @@ def test_disk_cache_trusts_directories_it_creates(tmp_path: Path, umask: int, mo
     root = tmp_path / "parent" / "cache"
     previous = os.umask(umask)
     try:
-        store = DiskCache(root).py_info(Path("/some/path"))
+        assert isinstance(DiskCache(root).py_info(Path("/some/path")), DiskContentStore)
     finally:
         os.umask(previous)
-    assert isinstance(store, DiskContentStore)
     folders = [root.parent, root, root / "py_info", root / "py_info" / "4"]
-    assert [stat.S_IMODE(folder.stat().st_mode) for folder in folders] == [mode] * len(folders)
+    assert [folder.stat().st_mode & 0o777 for folder in folders] == [mode] * len(folders)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX ownership and modes")
