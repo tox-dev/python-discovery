@@ -1,1 +1,1 @@
-``SimpleVersion.__le__`` and ``SimpleVersion.__ge__`` now return ``NotImplemented`` for non-``SimpleVersion`` operands, matching ``__lt__`` and ``__gt__`` and allowing reflected comparisons.
+Let the other operand handle ``<=`` and ``>=`` when comparing a ``SimpleVersion`` with a different type.

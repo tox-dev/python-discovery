@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import operator
+from typing import TYPE_CHECKING
+
 import pytest
 
 from python_discovery._specifier import SimpleSpecifier, SimpleSpecifierSet, SimpleVersion
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @pytest.mark.parametrize(
@@ -39,9 +45,28 @@ def test_version_eq_different() -> None:
     assert SimpleVersion.from_string("3.11") != SimpleVersion.from_string("3.12")
 
 
-def test_version_eq_not_implemented() -> None:
-    result = SimpleVersion.from_string("3.11").__eq__("3.11")  # ruff:ignore[unnecessary-dunder-call] test dunder
-    assert result is NotImplemented
+@pytest.mark.parametrize("method", ["__eq__", "__lt__", "__le__", "__gt__", "__ge__"])
+def test_version_comparison_not_implemented(method: str) -> None:
+    assert getattr(SimpleVersion.from_string("3.12"), method)("3.12") is NotImplemented
+
+
+@pytest.mark.parametrize("compare", [pytest.param(operator.le, id="le"), pytest.param(operator.ge, id="ge")])
+def test_version_comparison_type_error(compare: Callable[[SimpleVersion, str], bool]) -> None:
+    with pytest.raises(TypeError, match="not supported"):
+        compare(SimpleVersion.from_string("3.12"), "3.12")
+
+
+def test_version_reflected_comparison() -> None:
+    class Python313:
+        def __ge__(self, other: SimpleVersion) -> bool:
+            return other.release <= (3, 13, 0)
+
+        def __le__(self, other: SimpleVersion) -> bool:
+            return other.release >= (3, 13, 0)
+
+    version = SimpleVersion.from_string("3.12")
+    other = Python313()
+    assert (version <= other, version >= other) == (True, False)
 
 
 def test_version_hash() -> None:
@@ -64,11 +89,6 @@ def test_version_lt(left: str, right: str, expected: bool) -> None:
     assert (SimpleVersion.from_string(left) < SimpleVersion.from_string(right)) is expected
 
 
-def test_version_lt_not_implemented() -> None:
-    result = SimpleVersion.from_string("3.11").__lt__("3.12")  # ruff:ignore[unnecessary-dunder-call] test dunder
-    assert result is NotImplemented
-
-
 def test_version_le() -> None:
     assert SimpleVersion.from_string("3.11") <= SimpleVersion.from_string("3.12")
     assert SimpleVersion.from_string("3.11") <= SimpleVersion.from_string("3.11")
@@ -76,11 +96,6 @@ def test_version_le() -> None:
 
 def test_version_gt() -> None:
     assert SimpleVersion.from_string("3.12") > SimpleVersion.from_string("3.11")
-
-
-def test_version_gt_not_implemented() -> None:
-    result = SimpleVersion.from_string("3.11").__gt__("3.11")  # ruff:ignore[unnecessary-dunder-call] test dunder
-    assert result is NotImplemented
 
 
 def test_version_ge() -> None:
@@ -298,42 +313,3 @@ def test_specifier_compatible_release_major_only() -> None:
     assert spec.contains("3.0.5") is True
     assert spec.contains("3.13.7") is True
     assert spec.contains("4.0.0") is False
-
-
-@pytest.mark.parametrize("method", ["__eq__", "__lt__", "__le__", "__gt__", "__ge__"])
-def test_version_comparison_not_implemented(method: str) -> None:
-    result = getattr(SimpleVersion.from_string("3.12"), method)("3.12")
-    assert result is NotImplemented
-
-
-def test_version_comparison_type_error() -> None:
-    version = SimpleVersion.from_string("3.12")
-    with pytest.raises(TypeError):
-        _ = version <= "3.12"
-    with pytest.raises(TypeError):
-        _ = version >= "3.12"
-
-
-def test_version_comparison_reflected_delegation() -> None:
-    class Comparable:
-        def __init__(self) -> None:
-            self.calls: list[str] = []
-
-        def __ge__(self, other: object) -> bool:
-            self.calls.append("ge")
-            return True
-
-        def __le__(self, other: object) -> bool:
-            self.calls.append("le")
-            return False
-
-        def __gt__(self, other: object) -> bool:
-            msg = "unexpected __gt__ call"
-            raise AssertionError(msg)
-
-    version = SimpleVersion.from_string("3.12")
-    other = Comparable()
-
-    assert (version <= other) is True
-    assert (version >= other) is False
-    assert other.calls == ["ge", "le"]
