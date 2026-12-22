@@ -544,7 +544,6 @@ def test_lazy_path_dump_debug(tmp_path: Path, caplog: pytest.LogCaptureFixture) 
     assert f"discover PATH[0]={tmp_path} with => {executable}" in caplog.messages
 
 
-@pytest.mark.skipif(not IS_WIN, reason="PATHEXT applies only on Windows")
 @pytest.mark.parametrize(
     ("pathext", "expected"),
     [
@@ -553,7 +552,13 @@ def test_lazy_path_dump_debug(tmp_path: Path, caplog: pytest.LogCaptureFixture) 
         pytest.param("", " with =>", id="empty"),
     ],
 )
-def test_lazy_path_dump_windows_pathext(tmp_path: Path, pathext: str, expected: str) -> None:
+def test_lazy_path_dump_windows_pathext(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pathext: str,
+    expected: str,
+) -> None:
+    monkeypatch.setattr("python_discovery._discovery.IS_WIN", True)
     (tmp_path / "tool.exe").touch()
     (tmp_path / "data.txt").touch()
     output = repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1", "PATHEXT": pathext}))
