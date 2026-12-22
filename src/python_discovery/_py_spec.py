@@ -138,7 +138,7 @@ class PythonSpec:
         constraints, or ``None``.
     """
 
-    def __init__(  # ruff:ignore[too-many-arguments, too-many-positional-arguments] positional callers
+    def __init__(  # ruff:ignore[too-many-parameters, too-many-positional-parameters] positional callers
         self,
         str_spec: str,
         implementation: str | None,
