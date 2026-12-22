@@ -544,6 +544,22 @@ def test_lazy_path_dump_debug(tmp_path: Path, caplog: pytest.LogCaptureFixture) 
     assert f"discover PATH[0]={tmp_path} with => {executable}" in caplog.messages
 
 
+@pytest.mark.skipif(not IS_WIN, reason="PATHEXT applies only on Windows")
+@pytest.mark.parametrize(
+    ("pathext", "expected"),
+    [
+        pytest.param(".exe;.bat", " with => tool.exe", id="lowercase"),
+        pytest.param(".EXE;", " with => tool.exe", id="trailing-semicolon"),
+        pytest.param("", " with =>", id="empty"),
+    ],
+)
+def test_lazy_path_dump_windows_pathext(tmp_path: Path, pathext: str, expected: str) -> None:
+    (tmp_path / "tool.exe").touch()
+    (tmp_path / "data.txt").touch()
+    output = repr(LazyPathDump(0, tmp_path, {"_VIRTUALENV_DEBUG": "1", "PATHEXT": pathext}))
+    assert output == f"discover PATH[0]={tmp_path}{expected}"
+
+
 def test_discovery_via_version_specifier(session_cache: DiskCache) -> None:
     current = PythonInfo.current_system(session_cache)
     major, minor = current.version_info.major, current.version_info.minor

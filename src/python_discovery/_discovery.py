@@ -265,7 +265,7 @@ class LazyPathDump:
         if file_path.is_dir():
             return False
         if IS_WIN:  # pragma: win32 cover
-            pathext = self.env.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
+            pathext = [ext.upper() for ext in self.env.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if ext]
             return any(file_path.name.upper().endswith(ext) for ext in pathext)
         return os.access(file_path, os.X_OK)  # pragma: posix cover
 
