@@ -157,6 +157,7 @@ def test_specifier_parse_wildcard() -> None:
         pytest.param("!=3.12.0", "3.12.0", False, id="ne-match"),
         pytest.param("!=3.12.0", "3.12.1", True, id="ne-no-match"),
         pytest.param(">=3.14.0RC1", "3.14.0rc2", True, id="uppercase-bound"),
+        pytest.param("===3.14.0RC1", "3.14.0rc1", False, id="exact-case-mismatch"),
         pytest.param("===3.12", "3.12", True, id="exact-match"),
         pytest.param("===3.12", "3.12.0", False, id="exact-no-match"),
         pytest.param("~=3.12.0", "3.12.5", True, id="compatible-above"),

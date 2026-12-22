@@ -424,8 +424,9 @@ On Windows, a literal executable name on ``PATH`` may include ``.exe``, such as 
 
 `Version specifiers <https://packaging.python.org/en/latest/specifications/version-specifiers/>`_
 (``>=``, ``<=``, ``~=``, ``!=``, ``==``, ``===``) are supported. Multiple specifiers can be comma-separated,
-for example ``>=3.11,<3.13``. Each version is a release of up to three numbers with an optional ``a``, ``b`` or
-``rc`` pre-release suffix, such as ``3.12`` or ``3.13.0rc1``. A trailing ``.*`` wildcard requires ``==`` or ``!=``
+for example ``>=3.11,<3.13``. Each version has up to three numbers and an optional ``a``, ``b`` or ``rc`` pre-release
+suffix. Both ``3.13.0rc1`` and ``3.13.0RC1`` refer to the same version. Only ``===`` compares the exact spelling.
+A trailing ``.*`` wildcard requires ``==`` or ``!=``
 and a version with no pre-release suffix, as in ``==3.12.*``. Inputs such as ``>=3.12.*`` and ``==3.13rc1.*`` raise
 :exc:`ValueError`.
 
