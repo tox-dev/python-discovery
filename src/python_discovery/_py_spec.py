@@ -250,6 +250,8 @@ class PythonSpec:
             return False
         if spec.free_threaded is not None and spec.free_threaded != self.free_threaded:
             return False
+        if spec.debug is not None and self.debug is not None and self.debug != spec.debug:
+            return False
         if spec.version_specifier is not None and not self._check_version_specifier(spec):
             return False
         return all(

@@ -43,6 +43,15 @@ def test_bad_py_spec(text: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("debug", "expected"),
+    [(True, True), (False, False), (None, True)],
+)
+def test_satisfies_debug_requirement(*, debug: bool | None, expected: bool) -> None:
+    candidate = PythonSpec("3.13", None, 3, 13, None, None, None, free_threaded=False, debug=debug)
+    assert candidate.satisfies(PythonSpec.from_string_spec("python3.13d")) is expected
+
+
+@pytest.mark.parametrize(
     "text",
     [
         pytest.param(">=3.x", id="non-numeric-version"),
