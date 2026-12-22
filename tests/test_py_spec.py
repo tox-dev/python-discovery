@@ -43,12 +43,19 @@ def test_bad_py_spec(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("debug", "expected"),
-    [(True, True), (False, False), (None, True)],
+    ("debug", "required", "expected"),
+    [
+        pytest.param(True, True, True, id="debug"),
+        pytest.param(False, True, False, id="requires-debug"),
+        pytest.param(True, False, False, id="requires-release"),
+        pytest.param(None, True, True, id="unknown-candidate"),
+        pytest.param(True, None, True, id="unconstrained"),
+    ],
 )
-def test_satisfies_debug_requirement(*, debug: bool | None, expected: bool) -> None:
-    candidate = PythonSpec("3.13", None, 3, 13, None, None, None, free_threaded=False, debug=debug)
-    assert candidate.satisfies(PythonSpec.from_string_spec("python3.13d")) is expected
+def test_satisfies_debug_requirement(*, debug: bool | None, required: bool | None, expected: bool) -> None:
+    candidate = PythonSpec("3.13", None, 3, 13, None, None, None, debug=debug)
+    requirement = PythonSpec("3.13", None, 3, 13, None, None, None, debug=required)
+    assert candidate.satisfies(requirement) is expected
 
 
 @pytest.mark.parametrize(
