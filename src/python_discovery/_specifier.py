@@ -259,7 +259,7 @@ class SimpleVersion:
         :raises ValueError: if *version_str* is not a valid version.
         """
         stripped = version_str.strip()
-        if not (match := _VERSION_RE.match(stripped)):
+        if not (match := _VERSION_RE.match(stripped.lower())):
             msg = f"Invalid version: {version_str}"
             raise ValueError(msg)
         major = int(match["major"])
