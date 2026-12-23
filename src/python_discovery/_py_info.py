@@ -172,7 +172,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         return cls._current
 
     @classmethod
-    def from_exe(  # ruff:ignore[too-many-arguments] each argument is a separate probe input
+    def from_exe(  # ruff:ignore[too-many-parameters] each argument is a separate probe input
         cls,
         exe: str,
         cache: PyInfoCache | None = None,
@@ -204,7 +204,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         )
 
     @classmethod
-    def _from_exe_with_args(  # ruff:ignore[too-many-arguments] distinct probe inputs
+    def _from_exe_with_args(  # ruff:ignore[too-many-parameters] distinct probe inputs
         cls,
         exe: str,
         cache: PyInfoCache | None = None,
@@ -672,7 +672,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         candidate_folder[inside_folder] = None
         return [i for i in candidate_folder if os.path.exists(i)]
 
-    def _check_exe(  # ruff:ignore[too-many-arguments] each argument is a separate probe input
+    def _check_exe(  # ruff:ignore[too-many-parameters] each argument is a separate probe input
         self,
         cache: PyInfoCache | None,
         folder: str,

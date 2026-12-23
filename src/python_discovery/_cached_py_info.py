@@ -72,7 +72,7 @@ _PY_INFO_SCRIPT: Final[Path] = Path(__file__).resolve().parent / "_py_info_colle
 _MAX_QUERY_OUTPUT: Final[int] = 1 << 20
 
 
-def from_exe(  # ruff:ignore[too-many-arguments] each argument is a separate probe input
+def from_exe(  # ruff:ignore[too-many-parameters] each argument is a separate probe input
     cls: type[PythonInfo],
     cache: PyInfoCache | None,
     exe: str,
@@ -99,7 +99,7 @@ def from_exe(  # ruff:ignore[too-many-arguments] each argument is a separate pro
     return result
 
 
-def _get_from_cache(  # ruff:ignore[too-many-arguments] each argument is a separate probe input
+def _get_from_cache(  # ruff:ignore[too-many-parameters] each argument is a separate probe input
     cls: type[PythonInfo],
     cache: PyInfoCache | None,
     exe: str,
@@ -125,7 +125,7 @@ def _get_from_cache(  # ruff:ignore[too-many-arguments] each argument is a separ
     return result
 
 
-def _get_via_file_cache(  # ruff:ignore[too-many-arguments] each argument is a separate probe input
+def _get_via_file_cache(  # ruff:ignore[too-many-parameters] each argument is a separate probe input
     cls: type[PythonInfo],
     cache: PyInfoCache | None,
     path: Path,

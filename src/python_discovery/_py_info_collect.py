@@ -67,7 +67,7 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
         self.free_threaded = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
         self.debug_build = bool(sysconfig.get_config_var("Py_DEBUG"))
         # Vermin checks the whole script against Python 2.7 despite the version gate above.
-        interpreter = getattr(sys, "implementation")  # ruff:ignore[get-attr-with-constant]
+        interpreter = getattr(sys, "implementation")  # ruff:ignore[getattr-with-constant]
         interpreter_version = interpreter.version
         marker_version = "{}.{}.{}{}".format(
             interpreter_version.major,
@@ -320,7 +320,7 @@ class PythonInfoCollector:  # simplint: ignore[too-many-attributes]
         else:
             # Tk.__init__ reads profile scripts from HOME or the working directory; probing needs only library metadata.
             class _TclWithoutProfile(tk.Tk):
-                def readprofile(self, *_args, **_kwargs):  # ruff:ignore[no-self-use] Tk override
+                def readprofile(self, *_args, **_kwargs):  # ruff:ignore[unused-self] Tk override
                     return None
 
             try:

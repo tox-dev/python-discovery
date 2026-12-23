@@ -144,10 +144,10 @@ class DiskCache:
 
 class NoOpContentStore(ContentStore):
     # Content store that does nothing -- implements ContentStore protocol.
-    def exists(self) -> bool:  # ruff:ignore[no-self-use] cache protocol
+    def exists(self) -> bool:  # ruff:ignore[unused-self] cache protocol
         return False
 
-    def read(self) -> dict | None:  # ruff:ignore[no-self-use] cache protocol
+    def read(self) -> dict | None:  # ruff:ignore[unused-self] cache protocol
         return None
 
     def write(self, content: dict) -> None:
@@ -157,7 +157,7 @@ class NoOpContentStore(ContentStore):
         pass
 
     @contextmanager
-    def locked(self) -> Generator[None]:  # ruff:ignore[no-self-use] cache protocol
+    def locked(self) -> Generator[None]:  # ruff:ignore[unused-self] cache protocol
         yield
 
 
@@ -267,7 +267,7 @@ def _trusted_directory(status: os.stat_result, *, writable_ok: bool) -> bool:  #
 
 class NoOpCache(PyInfoCache):
     # Cache that does nothing -- implements PyInfoCache protocol.
-    def py_info(self, path: Path) -> NoOpContentStore:  # ruff:ignore[unused-method-argument, no-self-use] protocol
+    def py_info(self, path: Path) -> NoOpContentStore:  # ruff:ignore[unused-method-parameter, unused-self] protocol
         return NoOpContentStore()
 
     def py_info_clear(self) -> None:

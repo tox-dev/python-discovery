@@ -575,7 +575,7 @@ def iter_interpreters(
         yield from _iter_for_spec(spec_str, first_with, cache, env_map, predicate, seen)
 
 
-def _iter_for_spec(  # ruff:ignore[too-many-arguments, too-many-positional-arguments] distinct spec inputs
+def _iter_for_spec(  # ruff:ignore[too-many-parameters, too-many-positional-parameters] distinct spec inputs
     spec_str: str | None,
     try_first_with: tuple[str, ...],
     cache: PyInfoCache | None,
