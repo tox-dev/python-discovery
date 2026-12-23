@@ -6,6 +6,29 @@
 
 .. towncrier release notes start
 
+.. _release-1-9-16:
+
+**********************
+ v1.9.16 (2026-12-23)
+**********************
+
+.. _release-1-9-16-fixed:
+
+Fixed
+-----
+
+- Accept uppercase prerelease labels such as ``RC1`` in interpreter version bounds (:pr:`328`) by :user:`plalwani5`.
+- Fix disk caching on POSIX with a umask such as ``0002``. Previously, ``DiskCache`` created group-writable directories
+  and rejected them on each lookup (:pr:`321`) by :user:`arod19`.
+- Let the other operand handle ``<=`` and ``>=`` when comparing a ``SimpleVersion`` with a different type (:pr:`320`) by
+  :user:`farasashraf` and :user:`gaborbernat`.
+- Match ``PATHEXT`` entries case-insensitively and ignore empty entries in the Windows ``PATH`` debug log (:pr:`323`) by
+  :user:`farasashraf`.
+- Reject interpreter candidates with a known conflicting debug flag when matching ``PythonSpec`` objects (:pr:`327`) by
+  :user:`plalwani5`.
+- Treat interpreter names with empty version components such as ``python3..12`` as paths instead of selecting Python
+  3.12 (:pr:`326`) by :user:`plalwani5`.
+
 .. _release-1-9-15:
 
 **********************
