@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     "text",
     [
         "python2.3.4.5",
+        "python3..12",
+        "python3.12.",
+        ".3.12",
         ".",
         "..",
         "...",

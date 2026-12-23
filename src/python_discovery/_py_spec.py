@@ -59,10 +59,7 @@ class _VersionParts(NamedTuple):
 def _parse_version_parts(version: str) -> _VersionParts:
     max_version_parts = 3
     single_digit_max = 9
-    versions = tuple(int(i) for i in version.split(".") if i)
-    if not versions:
-        msg = "version must contain a numeric component"
-        raise ValueError(msg)
+    versions = tuple(int(i) for i in version.split("."))
     if len(versions) > max_version_parts:
         msg = "too many version parts"
         raise ValueError(msg)
