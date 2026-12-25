@@ -17,8 +17,14 @@ _KEY_OPEN: Final[dict[int, dict[str, int | OSError]]] = {
         "Anaconda310-64\\InstallPath": 78703520,
         "Anaconda310-64": 78702368,
     },
-    78701856: {"ContinuumAnalytics": 78701152, "PythonCore": 78702656, "CompanyA": 88800000},
+    78701856: {
+        "Locked": OSError(13, "Access is denied", None, 5, None),
+        "ContinuumAnalytics": 78701152,
+        "PythonCore": 78702656,
+        "CompanyA": 88800000,
+    },
     78702656: {
+        "3.0": OSError(13, "Access is denied", None, 5, None),
         "3.1\\InstallPath": 78701824,
         "3.1": 78700704,
         "3.2\\InstallPath": 78704048,
@@ -143,6 +149,7 @@ _VALUE_COLLECT: Final[dict[int, dict[str | None, tuple[str | int, int] | OSError
 }
 _ENUM_COLLECT: Final[dict[int, list[str | OSError]]] = {
     78701856: [
+        "Locked",
         "ContinuumAnalytics",
         "PythonCore",
         "CompanyA",
@@ -150,6 +157,7 @@ _ENUM_COLLECT: Final[dict[int, list[str | OSError]]] = {
     ],
     78701152: ["Anaconda310-32", "Anaconda310-64", OSError(22, "No more data is available", None, 259, None)],
     78702656: [
+        "3.0",
         "3.1",
         "3.2",
         "3.3",

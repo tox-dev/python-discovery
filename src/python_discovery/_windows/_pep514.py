@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 __lazy_modules__ = [
+    "contextlib",
     "pathlib",
     "winreg",
 ]
@@ -11,6 +12,7 @@ import logging
 import re
 import sys
 import winreg
+from contextlib import suppress
 from logging import basicConfig, getLogger
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
@@ -113,7 +115,9 @@ def _process_company(
     root_key: Any,  # ruff:ignore[any-type] Windows-only handle
     default_arch: int,
 ) -> Generator[_RegistrySpec, None, None]:
-    with winreg.OpenKeyEx(root_key, company) as company_key:  # ty: ignore[unresolved-attribute] Windows-only
+    # a key the user can't open must not hide the ones after it
+    # ty: ignore[unresolved-attribute] winreg is Windows-only
+    with suppress(OSError), winreg.OpenKeyEx(root_key, company) as company_key:
         for tag in _enum_keys(company_key):
             if (spec := _process_tag(hive_name, company, company_key, tag, default_arch)) is not None:
                 yield spec
@@ -121,7 +125,8 @@ def _process_company(
 
 # ruff:ignore[any-type] winreg handles have no portable type
 def _process_tag(hive_name: str, company: str, company_key: Any, tag: str, default_arch: int) -> _RegistrySpec | None:
-    with winreg.OpenKeyEx(company_key, tag) as tag_key:  # ty: ignore[unresolved-attribute] Windows-only
+    # ty: ignore[unresolved-attribute] winreg is Windows-only
+    with suppress(OSError), winreg.OpenKeyEx(company_key, tag) as tag_key:
         version = None
         for candidate, key_path in [
             (_get_value(tag_key, "SysVersion"), f"{hive_name}/{company}/{tag}/SysVersion"),
@@ -153,6 +158,7 @@ def _process_tag(hive_name: str, company: str, company_key: Any, tag: str, defau
             isinstance(display_name, str) and "freethreaded" in display_name.lower()
         )
         return _RegistrySpec(company, version.major, version.minor, arch, threaded, exe, args)
+    return None
 
 
 # ruff:ignore[any-type] winreg handles have no portable type
