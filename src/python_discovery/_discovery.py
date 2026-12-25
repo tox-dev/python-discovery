@@ -84,12 +84,11 @@ def _find_interpreter(
         if proposed_key in proposed_paths:
             continue
         _LOGGER.info("proposed %s", interpreter)
-        if interpreter.satisfies(spec, impl_must_match=impl_must_match) and (
-            predicate is None or predicate(interpreter)
-        ):
+        if not interpreter.satisfies(spec, impl_must_match=impl_must_match):
+            proposed_paths.add(proposed_key)
+        elif predicate is None or predicate(interpreter):
             _LOGGER.debug("accepted %s", interpreter)
             return interpreter
-        proposed_paths.add(proposed_key)
     return None
 
 
@@ -122,7 +121,8 @@ def _check_exe(path: str, tested_exes: set[str]) -> str | None:
         os.lstat(path)
     except OSError:
         return None
-    exe_id = fs_path_id(str(Path(path).resolve()))
+    # Not resolved: a virtual environment's python links to its base, which has to stay a candidate of its own.
+    exe_id = fs_path_id(os.path.abspath(path))
     if exe_id in tested_exes:
         return None
     tested_exes.add(exe_id)
