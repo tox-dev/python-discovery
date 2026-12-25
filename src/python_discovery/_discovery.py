@@ -84,12 +84,11 @@ def _find_interpreter(
         if proposed_key in proposed_paths:
             continue
         _LOGGER.info("proposed %s", interpreter)
-        if interpreter.satisfies(spec, impl_must_match=impl_must_match) and (
-            predicate is None or predicate(interpreter)
-        ):
+        if not interpreter.satisfies(spec, impl_must_match=impl_must_match):
+            proposed_paths.add(proposed_key)
+        elif predicate is None or predicate(interpreter):
             _LOGGER.debug("accepted %s", interpreter)
             return interpreter
-        proposed_paths.add(proposed_key)
     return None
 
 

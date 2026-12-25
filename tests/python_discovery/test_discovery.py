@@ -8,7 +8,7 @@ import shutil
 import stat
 import sys
 import threading
-from copy import deepcopy
+from copy import copy, deepcopy
 from pathlib import Path
 from subprocess import check_call, check_output
 from typing import TYPE_CHECKING, Final, Protocol
@@ -946,6 +946,18 @@ def test_predicate_none_is_noop(session_cache: DiskCache) -> None:
     result = get_interpreter(sys.executable, [], session_cache, predicate=None)
     assert result is not None
     assert result.executable == sys.executable
+
+
+def test_predicate_rejecting_venv_still_offers_its_base(session_cache: DiskCache, mocker: MockerFixture) -> None:
+    base = PythonInfo.current_system(session_cache)
+    venv = copy(base)
+    venv.executable = str(Path("venv", _VENV_PYTHON))
+    proposed = iter([(venv, True), (base, True)])
+    mocker.patch("python_discovery._discovery.propose_interpreters", return_value=proposed, autospec=True)
+
+    found = get_interpreter(">=3", cache=session_cache, predicate=lambda info: info.executable != venv.executable)
+
+    assert found is base
 
 
 def test_predicate_with_fallback_specs(session_cache: DiskCache) -> None:
