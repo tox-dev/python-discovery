@@ -42,6 +42,9 @@ Each candidate is verified by running it as a subprocess and collecting its meta
 architecture, platform, sysconfig values, etc.). This subprocess call is the expensive part, which
 is why results are cached.
 
+Discovery skips a candidate the current user can't reach, such as a link on ``PATH`` to an interpreter in another
+user's home directory, and tries the next one.
+
 How version-manager shims are handled
 -----------------------------------------
 
