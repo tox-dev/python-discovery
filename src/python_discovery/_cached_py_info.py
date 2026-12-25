@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     class CacheEntryMeta(TypedDict):
         st_mtime: float
         path: str
+        real_path: str
         hash: str | None
         arguments: str | None
         file_system_encoding: str
@@ -148,6 +149,8 @@ def _get_via_file_cache(  # ruff:ignore[too-many-parameters] each argument is a 
     entry_meta: CacheEntryMeta = {
         "st_mtime": path_modified,
         "path": path_text,
+        # Nix and python-build-standalone archives give every interpreter the same modification time
+        "real_path": os.path.realpath(path),
         "hash": py_info_hash,
         "arguments": executable_args,
         "file_system_encoding": sys.getfilesystemencoding(),
