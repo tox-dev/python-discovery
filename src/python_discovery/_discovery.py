@@ -121,7 +121,8 @@ def _check_exe(path: str, tested_exes: set[str]) -> str | None:
         os.lstat(path)
     except OSError:
         return None
-    exe_id = fs_path_id(str(Path(path).resolve()))
+    # Not resolved: a virtual environment's python links to its base, which has to stay a candidate of its own.
+    exe_id = fs_path_id(os.path.abspath(path))
     if exe_id in tested_exes:
         return None
     tested_exes.add(exe_id)

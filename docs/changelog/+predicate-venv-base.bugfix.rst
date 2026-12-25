@@ -1,1 +1,1 @@
-Let ``get_interpreter`` return the base interpreter after a ``predicate`` rejects one of its virtual environments.
+Still offer the base interpreter, and its other virtual environments, after a ``predicate`` rejects one of them.

@@ -960,6 +960,34 @@ def test_predicate_rejecting_venv_still_offers_its_base(session_cache: DiskCache
     assert found is base
 
 
+def test_predicate_rejecting_hinted_venv_still_offers_its_base(
+    tmp_path: Path, session_cache: DiskCache, mocker: MockerFixture
+) -> None:
+    current = PythonInfo.current_system(session_cache)
+    base, venv = tmp_path / "base" / _PYTHON_NAME, tmp_path / "venv" / _PYTHON_NAME
+    for folder in (base.parent, venv.parent):
+        folder.mkdir()
+    base.touch(mode=0o755)
+    venv.symlink_to(base)
+
+    def from_exe(exe: str, *_args: object, **_kwargs: object) -> PythonInfo:
+        info = copy(current)
+        info.executable = exe
+        return info
+
+    mocker.patch.object(PythonInfo, "from_exe", side_effect=from_exe, autospec=True)
+    env = {**os.environ, "PATH": str(base.parent), "UV_PYTHON_INSTALL_DIR": str(tmp_path / "missing")}
+
+    def is_base(info: PythonInfo) -> bool:
+        return info.executable == str(base)
+
+    found = get_interpreter(">=3", try_first_with=[str(venv)], cache=session_cache, env=env, predicate=is_base)
+    listed = iter_interpreters(">=3", try_first_with=[str(venv)], cache=session_cache, env=env, predicate=is_base)
+
+    assert found is not None
+    assert (found.executable, [info.executable for info in listed]) == (str(base), [str(base)])
+
+
 def test_predicate_with_fallback_specs(session_cache: DiskCache) -> None:
     current = PythonInfo.current_system(session_cache)
     major, minor = current.version_info.major, current.version_info.minor
