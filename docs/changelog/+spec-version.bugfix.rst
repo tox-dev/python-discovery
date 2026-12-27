@@ -1,0 +1,1 @@
+Fix ``PythonInfo.spec`` including the release level and serial (e.g. ``CPython3.13.2.final.0-64-x86_64``) so the spec string matches its documented form and parses back as a specification instead of a path.

@@ -345,7 +345,7 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         """A specification string identifying this interpreter (e.g. ``CPython3.13.2-64-arm64``)."""
         return "{}{}{}{}-{}-{}".format(
             self.implementation,
-            ".".join(str(i) for i in self.version_info),
+            self.version_str,
             "t" if self.free_threaded else "",
             "d" if self.debug_build else "",
             self.architecture,
