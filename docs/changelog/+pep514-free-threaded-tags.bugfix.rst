@@ -1,0 +1,1 @@
+Detect free-threaded Windows PEP 514 registry entries with architecture-suffixed tags (such as ``3.13t-32`` and ``3.13t-arm64``) and hyphenated or space-separated ``DisplayName`` values (such as ``free-threaded``).
