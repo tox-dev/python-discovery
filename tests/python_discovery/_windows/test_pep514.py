@@ -354,3 +354,52 @@ def test_pep514_selects_interpreter_through_launcher(  # pragma: win32 cover
 
     info = next(propose_interpreters(PythonSpec.from_string_spec("python"), DiskCache(tmp_path / "cache"), os.environ))
     assert Path(info.executable).samefile(selected.system_exe)
+
+
+@pytest.mark.usefixtures("_mock_registry")
+@pytest.mark.parametrize(
+    ("tag", "display_name", "expected_threaded"),
+    [
+        pytest.param("3.13t", None, True, id="tag-plain"),
+        pytest.param("3.13t-32", None, True, id="tag-32"),
+        pytest.param("3.13t-64", None, True, id="tag-64"),
+        pytest.param("3.13t-arm64", None, True, id="tag-arm64"),
+        pytest.param("3.14t-arm64", None, True, id="tag-314-arm64"),
+        pytest.param("3.13", None, False, id="tag-regular"),
+        pytest.param("3.13-32", None, False, id="tag-regular-32"),
+        pytest.param("3.13test", None, False, id="tag-non-threaded-suffix"),
+        pytest.param("3.13", "Python 3.13 (freethreaded)", True, id="display-joined"),
+        pytest.param("3.13", "Python 3.13 (free-threaded)", True, id="display-hyphenated"),
+        pytest.param("3.13", "Python 3.13 (free-threaded, 32-bit)", True, id="display-hyphenated-32bit"),
+        pytest.param("3.13", "Python 3.13 (Free Threaded)", True, id="display-spaced-titlecase"),
+        pytest.param("3.13", "Python 3.13 (64-bit)", False, id="display-regular"),
+    ],
+)
+def test_pep514_detects_free_threaded_tags_and_display_names(
+    mocker: MockerFixture,
+    tag: str,
+    display_name: str | None,
+    expected_threaded: bool,
+) -> None:
+    from python_discovery._windows._pep514 import _process_tag
+
+    values = {"SysVersion": "3.13", "DisplayName": display_name}
+    mocker.patch(
+        "python_discovery._windows._pep514.winreg.OpenKeyEx",
+        return_value=mocker.create_autospec(AbstractContextManager, instance=True),
+        autospec=True,
+    )
+    mocker.patch(
+        "python_discovery._windows._pep514._get_value",
+        side_effect=lambda _key, name: values.get(name),
+        autospec=True,
+    )
+    mocker.patch(
+        "python_discovery._windows._pep514._load_exe",
+        return_value=(r"C:\Python313\python.exe", None),
+        autospec=True,
+    )
+
+    spec = _process_tag("HKCU", "PythonCore", object(), tag, 64)
+    assert spec is not None
+    assert spec.threaded is expected_threaded

@@ -44,10 +44,11 @@ _THREADED_TAG_RE: Final[re.Pattern[str]] = re.compile(
     \d+              # major
     (\.\d+){0,2}     # optional minor/micro
     t                # free-threaded flag
-    $
+    (?:-|$)          # optional architecture suffix or end of tag
     """,
     re.VERBOSE | re.IGNORECASE,
 )
+_FREE_THREADED_DISPLAY_RE: Final[re.Pattern[str]] = re.compile(r"free[- ]?threaded", re.IGNORECASE)
 
 
 def _enum_keys(key: Any) -> Generator[str, None, None]:  # ruff:ignore[any-type] Windows-only handle
@@ -150,7 +151,7 @@ def _process_tag(hive_name: str, company: str, company_key: Any, tag: str, defau
         if display_name is not None and not isinstance(display_name, str):
             _msg(f"{hive_name}/{company}/{tag}/DisplayName", f"display name is not string: {display_name!r}")
         threaded = bool(_THREADED_TAG_RE.match(tag)) or (
-            isinstance(display_name, str) and "freethreaded" in display_name.lower()
+            isinstance(display_name, str) and bool(_FREE_THREADED_DISPLAY_RE.search(display_name))
         )
         return _RegistrySpec(company, version.major, version.minor, arch, threaded, exe, args)
 
