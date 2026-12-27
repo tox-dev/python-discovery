@@ -345,12 +345,17 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         """A specification string identifying this interpreter (e.g. ``CPython3.13.2-64-arm64``)."""
         return "{}{}{}{}-{}-{}".format(
             self.implementation,
-            ".".join(str(i) for i in self.version_info),
+            self.version_str,
             "t" if self.free_threaded else "",
             "d" if self.debug_build else "",
             self.architecture,
             self.machine,
         )
+
+    @property
+    def version_str(self) -> str:
+        """The full version as ``major.minor.micro`` string (e.g. ``3.13.2``)."""
+        return ".".join(str(i) for i in self.version_info[0:3])
 
     @property
     def machine(self) -> str:
@@ -364,11 +369,6 @@ class PythonInfo:  # ruff:ignore[too-many-public-methods] public query API
         if isa == "universal2":
             isa = self.marker_environment["platform_machine"]
         return normalize_isa(isa)
-
-    @property
-    def version_str(self) -> str:
-        """The full version as ``major.minor.micro`` string (e.g. ``3.13.2``)."""
-        return ".".join(str(i) for i in self.version_info[0:3])
 
     @property
     def version_release_str(self) -> str:

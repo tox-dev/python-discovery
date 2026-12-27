@@ -385,6 +385,21 @@ def test_py_info_machine_in_spec() -> None:
     assert f"-{_CURRENT.architecture}-{_CURRENT.machine}" in spec
 
 
+def test_py_info_spec_version_parts() -> None:
+    info = copy.deepcopy(_CURRENT)
+    info.implementation = "CPython"
+    info.version_info = VersionInfo(3, 13, 2, "final", 0)
+    info.free_threaded = False
+    info.debug_build = False
+    info.architecture = 64
+    info.sysconfig_platform = "linux-x86_64"
+    assert info.spec == "CPython3.13.2-64-x86_64"
+    parsed = PythonSpec.from_string_spec(info.spec)
+    assert parsed.path is None
+    assert (parsed.major, parsed.minor, parsed.micro) == (3, 13, 2)
+    assert info.satisfies(parsed, impl_must_match=True) is True
+
+
 def test_py_info_sysconfig_platform_matches_sysconfig() -> None:
     assert _CURRENT.sysconfig_platform == sysconfig.get_platform()
 
