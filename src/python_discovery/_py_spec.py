@@ -19,7 +19,8 @@ _MODIFIERS: Final[str] = r"""
     (?P<threaded>t)?                # free-threaded flag
     (?P<debug>d|(?:-dbg|-debug)(?=-|$))?  # debug build flag (d, -dbg or -debug)
     (?:-(?P<arch>32|64))?           # architecture bitness
-    (?:-(?P<machine>[a-zA-Z0-9_.]+))?  # ISA (e.g. arm64, x86_64, i86pc.64bit)
+    # A misplaced or repeated debug/bitness suffix is not a machine name.
+    (?:-(?P<machine>(?!(?:dbg|debug|32|64)$)[a-zA-Z0-9_.]+))?
     $
 """
 _PATTERN: Final[re.Pattern[str]] = re.compile(

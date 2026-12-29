@@ -26,6 +26,10 @@ if TYPE_CHECKING:
         "python.",
         "cpython..",
         "pypy...",
+        "python3.13d-dbg",
+        "python3.13-dbg-debug",
+        "python3.13-64-dbg",
+        "python3.13-32-64",
     ],
 )
 def test_bad_py_spec(text: str) -> None:
@@ -70,6 +74,8 @@ def test_satisfies_debug_requirement(*, debug: bool | None, required: bool | Non
         pytest.param("cpython>=v3.10", id="v-prefix"),
         pytest.param(">=3.12 <4", id="missing-comma"),
         pytest.param(">=3.12,<4.x", id="bad-last-item"),
+        pytest.param(">=3.13d-dbg", id="duplicate-debug"),
+        pytest.param(">=3.13-64-32", id="conflicting-architecture"),
         pytest.param(">=3.x,<4", id="bad-first-item"),
         pytest.param("<,4", id="operator-without-version"),
         pytest.param(">=3.12,foo", id="item-without-operator"),
