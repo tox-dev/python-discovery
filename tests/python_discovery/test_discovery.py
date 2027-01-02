@@ -30,7 +30,7 @@ from python_discovery._discovery import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Generator, Iterable
 
     from pytest_mock import MockerFixture
 
@@ -853,6 +853,31 @@ def test_shim_unsearchable_directory_is_skipped(
         work.parent.chmod(0o700)
 
 
+@_POSIX_PERMISSIONS
+def test_shim_unsearchable_version_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    pyenv_probed: Callable[[], tuple[str, ...]],
+    make_unsearchable: Callable[[Path], None],
+) -> None:  # pragma: posix cover
+    monkeypatch.setenv("PYENV_VERSION", "2.7.18")
+    make_unsearchable(Path(os.environ["PYENV_ROOT"]) / "versions" / "2.7.18" / "bin")
+
+    assert pyenv_probed() == ("shims", _PYTHON27_NAME)
+
+
+@pytest.fixture
+def make_unsearchable() -> Generator[Callable[[Path], None]]:  # pragma: posix cover
+    locked: list[Path] = []
+
+    def _lock(directory: Path) -> None:
+        directory.chmod(0o600)
+        locked.append(directory)
+
+    yield _lock
+    for directory in locked:  # restore access so pytest can remove the temporary directory
+        directory.chmod(0o700)
+
+
 @pytest.fixture
 def pyenv_probed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
@@ -1205,6 +1230,23 @@ def test_discovery_uv_store_is_searched_after_path(
     assert uv_probed() == [str(path_executable), store_executable]
 
 
+@_POSIX_PERMISSIONS
+def test_discovery_uv_store_skips_unsearchable_install(
+    uv_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    uv_plant: Callable[[Path], str],
+    uv_probed: UvProbe,
+    make_unsearchable: Callable[[Path], None],
+) -> None:  # pragma: posix cover
+    monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(store := uv_home / "store"))
+    executable = uv_plant(store)
+    (locked := store / "locked").mkdir()
+    (store / "linked").symlink_to(locked / "install")
+    make_unsearchable(locked)
+
+    assert uv_probed() == [executable]
+
+
 @pytest.mark.parametrize(
     ("spec", "install_version", "releaselevel", "expected"),
     [
@@ -1270,6 +1312,20 @@ def test_propose_interpreters_try_first_with_missing(tmp_path: Path) -> None:
         results.append(result)
         break
     assert len(results) >= 0
+
+
+@_POSIX_PERMISSIONS
+def test_propose_interpreters_try_first_with_unsearchable(
+    tmp_path: Path, session_cache: DiskCache, make_unsearchable: Callable[[Path], None]
+) -> None:  # pragma: posix cover
+    (locked := tmp_path / "locked").mkdir()
+    (exe := locked / _PYTHON_NAME).touch()
+    make_unsearchable(locked)
+
+    candidate, _ = next(propose_interpreters(PythonSpec.from_string_spec("python"), [str(exe)], session_cache))
+
+    assert candidate is not None
+    assert candidate.executable == PythonInfo.current_system(session_cache).executable
 
 
 def test_propose_interpreters_try_first_with_duplicate(tmp_path: Path, session_cache: DiskCache) -> None:
@@ -1386,6 +1442,21 @@ def test_path_exe_finder_returns_callable(tmp_path: Path) -> None:
     assert callable(finder)
     results = list(finder(tmp_path))
     assert results == []
+
+
+@_POSIX_PERMISSIONS
+@pytest.mark.parametrize("spec", ["python3.12", "3.12"])
+def test_path_exe_finder_skips_link_into_unsearchable_directory(
+    tmp_path: Path, spec: str, make_unsearchable: Callable[[Path], None]
+) -> None:  # pragma: posix cover
+    (locked := tmp_path / "locked").mkdir()
+    (locked / "python").touch()
+    (path_dir := tmp_path / "bin").mkdir()
+    (path_dir / "python3.12").symlink_to(locked / "python")
+    (reachable := path_dir / "python3").touch()
+    make_unsearchable(locked)
+
+    assert [exe for exe, _ in path_exe_finder(PythonSpec.from_string_spec(spec))(path_dir)] == [reachable]
 
 
 @pytest.mark.parametrize(

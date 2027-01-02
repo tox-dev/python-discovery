@@ -142,7 +142,7 @@ def _propose_explicit(
         yield PythonInfo.from_exe(exe_raw, cache, env=env), True
 
     for py_exe in try_first_with:
-        if Path(py_exe).exists() and (exe_raw := _check_exe(py_exe, tested_exes)):
+        if os.path.exists(py_exe) and (exe_raw := _check_exe(py_exe, tested_exes)):
             yield PythonInfo.from_exe(exe_raw, cache, env=env), True
 
     if spec.path is None:
@@ -212,11 +212,12 @@ def path_exe_finder(
     def path_exes(path: Path) -> Generator[tuple[Path, bool], None, None]:
         # an empty spec (enumerating everything) would make the direct path the PATH directory itself
         direct_path = path / direct
-        if direct_path.is_file():
+        # unlike pathlib before 3.14, os.path answers False for a link into a directory that can't be searched
+        if os.path.isfile(direct_path):
             yield direct_path, impl_must_match
 
         for exe in path.iterdir():
-            if (match := pat.fullmatch(exe.name)) and exe.is_file():
+            if (match := pat.fullmatch(exe.name)) and os.path.isfile(exe):
                 yield exe.absolute(), impl_must_match or match["impl"].lower() == "python"
 
     return path_exes
@@ -289,7 +290,7 @@ def _resolve_shim_to_binary(exe_name: str, versions_dir: str, env: Mapping[str, 
             _LOGGER.debug("ignoring invalid version name %r", version)
             continue
         resolved = os.path.join(versions_dir, version, "bin", exe_name)
-        if Path(resolved).is_file() and os.access(resolved, os.X_OK):
+        if os.path.isfile(resolved) and os.access(resolved, os.X_OK):
             return resolved
     return None
 
@@ -416,7 +417,7 @@ def _uv_installs(root: Path, spec: PythonSpec, *, all_implementations: bool) -> 
             install
             for entry in sorted(root.iterdir())
             if not entry.name.startswith(".")
-            and entry.is_dir()
+            and os.path.isdir(entry)
             and _uv_install_matches(install := _parse_uv_install(entry), spec, all_implementations=all_implementations)
         ]
     except OSError:
@@ -525,7 +526,7 @@ def _uv_sort_key(install: _UvInstall) -> tuple[int, ...]:
 
 def _uv_executables(install: _UvInstall) -> Generator[Path, None, None]:
     # some distributions unpack into an `install` subdirectory, which uv resolves the same way
-    base = nested if (nested := install.path / "install").is_dir() else install.path
+    base = nested if os.path.isdir(nested := install.path / "install") else install.path
     for pattern in (
         "bin/python",
         "python.exe",
