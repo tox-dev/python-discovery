@@ -266,8 +266,9 @@ On macOS, switching between native execution and Rosetta can change which archit
 runs under. Discovery queries the interpreter again when the caller's architecture changes.
 
 Discovery also queries again when the interpreter's modification time changes or a link in its path leads to another
-file. Nix and python-build-standalone archives give every interpreter the same modification time, so that time alone
-misses an upgrade that moves a link.
+file. `Nix <https://nixos.org/>`_ and `python-build-standalone
+<https://github.com/astral-sh/python-build-standalone>`_ archives give every interpreter the same modification time,
+so that time alone misses an upgrade that moves a link.
 
 .. mermaid::
 
