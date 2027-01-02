@@ -417,6 +417,37 @@ def test_universal2_disk_cache_tracks_caller_machine(
     assert second.marker_environment["platform_machine"] == expected
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the interpreters are shell scripts")
+def test_disk_cache_tracks_link_target(tmp_path: Path) -> None:  # pragma: posix cover
+    (tmp_path / "sitecustomize.py").write_text(
+        'import os, sys\nsys.executable, sys.prefix = os.environ["EXECUTABLE"], os.environ["PREFIX"]\n',
+        encoding="utf-8",
+    )
+    old = _interpreter_with_prefix(tmp_path / "old", "/opt/3.13")
+    new = _interpreter_with_prefix(tmp_path / "new", "/opt/3.14")
+    cache, link = DiskCache(tmp_path / "cache"), tmp_path / "python"
+    env = {**os.environ, "PYTHONPATH": str(tmp_path)}
+
+    link.symlink_to(old)
+    before = PythonInfo.from_exe(str(link), cache, ignore_cache=True, resolve_to_host=False, env=env)
+    link.unlink()
+    link.symlink_to(new)
+    after = PythonInfo.from_exe(str(link), cache, ignore_cache=True, resolve_to_host=False, env=env)
+
+    assert before is not None
+    assert after is not None
+    assert (before.prefix, after.prefix) == ("/opt/3.13", "/opt/3.14")
+
+
+def _interpreter_with_prefix(path: Path, prefix: str) -> Path:  # pragma: posix cover
+    path.write_text(
+        f'#!/bin/sh\nEXECUTABLE="$0" PREFIX={prefix} exec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8"
+    )
+    path.chmod(0o755)
+    os.utime(path, (0, 0))
+    return path
+
+
 def test_get_via_file_cache_other_file_system_encoding(tmp_path: Path, mocker: MockerFixture) -> None:
     cache = DiskCache(tmp_path)
     path = Path(sys.executable)
